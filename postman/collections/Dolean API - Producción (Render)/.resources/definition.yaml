@@ -1,0 +1,23 @@
+$kind: collection
+description: Flujo completo contra https://dolean-api.onrender.com. Sin pasos de Mailpit (producción sin SMTP).
+variables:
+  base_url: https://dolean-api.onrender.com
+  api_url: "{{base_url}}/api/v1"
+  email: ""
+  password: ""
+  new_password: ""
+  reset_password: ""
+  access_token: ""
+  refresh_token: ""
+  user_id: ""
+  reset_token: ""
+  project_id: ""
+  audio_file_id: ""
+  analysis_id: ""
+  job_id: ""
+  note_id: ""
+  target_midi: ""
+  correction_job_id: ""
+  version_id: ""
+  poll_analysis: ""
+  poll_correction: ""

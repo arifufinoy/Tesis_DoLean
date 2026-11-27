@@ -1,5 +1,22 @@
 # Despliegue de DoLean en Render
 
+## Despliegue actual (gratuito, sin tarjeta)
+| Componente | Servicio |
+|---|---|
+| API + worker Celery | Render Web Service `dolean-api` (free), arranque `scripts/start-free.sh` |
+| Redis | Render Key Value `dolean-redis` (free, Oregon, red interna) |
+| PostgreSQL | Neon, proyecto `dolean` (free, Oregon). Restauración puntual: ventana de 6 h |
+| Audios | Neon Object Storage, proyecto `dolean-audio` (free, Ohio), bucket privado `uploads` |
+
+Variables de almacenamiento: `MINIO_ENDPOINT=<branch>.storage.c-9.us-east-2.aws.neon.tech`,
+`MINIO_REGION=us-east-2`, `MINIO_BUCKET=uploads`, `MINIO_SECURE=true`, `MINIO_AUTO_CREATE_BUCKET=false`,
+`MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` = credencial de Object storage de Neon (Connect > Storage > Reveal credential).
+
+Limitaciones del plan gratuito: el servicio se duerme tras 15 min sin tráfico, 512 MB de RAM compartidos entre API y worker,
+y Render puede reiniciarlo en cualquier momento.
+
+## Variante de pago (referencia)
+
 Arquitectura de producción (definida en `render.yaml`):
 
 | Componente | Servicio Render | Plan del blueprint |

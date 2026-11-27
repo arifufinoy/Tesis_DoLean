@@ -1,7 +1,9 @@
 # Blueprint de Render para DoLean - variante GRATUITA (la que está desplegada).
 # - API + worker Celery en un solo Web Service free (scripts/start-free.sh).
 # - Redis: Render Key Value free (red interna).
-# - PostgreSQL: Neon (externo, DATABASE_URL manual).  Audios: Cloudflare R2 (MINIO_* manuales).
+# - PostgreSQL: Neon proyecto 'dolean' (Oregon, DATABASE_URL manual).
+# - Audios: Neon Object Storage, proyecto 'dolean-audio' (Ohio, bucket 'uploads', MINIO_* manuales).
+# Todo en planes gratuitos, sin tarjeta.
 # Variante de pago (worker y Postgres separados, con backups): ver docs/deploy-render.md.
 # Los valores con sync: false se cargan en el panel de Render; nunca en el repositorio.
 

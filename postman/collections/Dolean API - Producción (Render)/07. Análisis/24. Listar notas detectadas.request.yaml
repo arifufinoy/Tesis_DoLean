@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{api_url}}/analyses/{{analysis_id}}/notes"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const notes = pm.response.json().items.filter(x => x.detected_midi !== null);
+      pm.test("Hay notas con tono", () => pm.expect(notes.length).to.be.above(0));
+      if (notes.length) {
+        pm.collectionVariables.set("note_id", notes[0].id);
+        pm.collectionVariables.set("target_midi", Math.round(notes[0].detected_midi));
+      }
+    language: text/javascript
+order: 4000

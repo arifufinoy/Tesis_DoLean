@@ -1,12 +1,13 @@
 from pathlib import Path
 
-import librosa
-import numpy as np
-import soundfile as sf
-
 
 def correct_segments(source: Path, output: Path, edits: list[dict]) -> None:
     """Apply validated note shifts while preserving unselected audio."""
+    # Importación diferida: la API importa este módulo (a través de la tarea Celery)
+    # y no debe cargar librosa/numba en memoria; solo el worker lo necesita.
+    import librosa
+    import soundfile as sf
+
     signal, sample_rate = librosa.load(str(source), sr=None, mono=True)
     for edit in sorted(edits, key=lambda item: item["start_time"]):
         start = max(0, int(edit["start_time"] * sample_rate))

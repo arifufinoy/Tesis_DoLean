@@ -1,0 +1,22 @@
+$kind: http-request
+url: "{{api_url}}/projects/{{project_id}}"
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Proyecto QA (editado)"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.test("Nombre editado", () => pm.expect(pm.response.json().name).to.eql("Proyecto QA (editado)"));
+    language: text/javascript
+order: 4000

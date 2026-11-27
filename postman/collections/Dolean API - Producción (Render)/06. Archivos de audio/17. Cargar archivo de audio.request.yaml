@@ -1,0 +1,21 @@
+$kind: http-request
+url: "{{api_url}}/projects/{{project_id}}/audio-files"
+method: POST
+body:
+  type: formdata
+  content:
+    - type: file
+      key: upload
+      src:
+        - C:\Users\Hola\Desktop\Semestre\Tesis\Dolean\artifacts\audio-fixtures\melody_three_notes.wav
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 201", () => pm.response.to.have.status(201));
+      pm.collectionVariables.set("audio_file_id", pm.response.json().id);
+    language: text/javascript
+order: 1000

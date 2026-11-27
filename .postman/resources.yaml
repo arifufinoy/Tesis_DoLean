@@ -11,3 +11,4 @@ cloudResources:
   collections:
     ../postman/collections/Tesis: 54810278-8ab88b4f-66b9-49e0-a8ed-20a0fe961b8a
     ../postman/collections/Dolean API - Verificación completa: 941f90db-f9d6-4581-9a10-70b584dcdd55
+    ../postman/collections/Dolean API - Producción (Render): 2e624913-8c0e-437b-bc92-45fc86234c5c

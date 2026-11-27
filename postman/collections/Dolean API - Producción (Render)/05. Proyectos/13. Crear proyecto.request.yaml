@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{api_url}}/projects"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Proyecto QA Postman",
+      "description": "Creado por la colección de verificación"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 201", () => pm.response.to.have.status(201));
+      pm.collectionVariables.set("project_id", pm.response.json().id);
+    language: text/javascript
+order: 1000

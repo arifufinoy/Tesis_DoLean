@@ -1,0 +1,21 @@
+$kind: http-request
+url: "{{api_url}}/users/me/password"
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "current_password": "{{password}}",
+      "new_password": "{{new_password}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: pm.test("Estado 204", () => pm.response.to.have.status(204));
+    language: text/javascript
+order: 3000
