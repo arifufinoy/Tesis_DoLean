@@ -22,21 +22,21 @@ class _FakeLibrosa:
         return f0, np.ones(frames, dtype=bool), np.full(frames, 0.9)
 
 
-@pytest.mark.parametrize("seconds", [0.5, 8.0, 8.01, 23.7, 180.0])
+@pytest.mark.parametrize("seconds", [0.5, 3.0, 3.01, 23.7, 180.0])
 def test_blocks_keep_global_frame_alignment(seconds: float) -> None:
     sample_rate, hop, frame = 44_100, 256, 2048
     signal = np.arange(int(seconds * sample_rate), dtype=np.float64)
     fake = _FakeLibrosa()
     f0, flag, prob = _pyin_by_blocks(
         fake, signal, sample_rate, fmin=65.0, fmax=2093.0, frame_length=frame,
-        hop_length=hop, block_seconds=8.0, margin_seconds=1.0,
+        hop_length=hop, block_seconds=3.0, margin_seconds=0.5,
     )
     total = 1 + len(signal) // hop
     expected = np.minimum(np.arange(total) * hop, len(signal) - 1).astype(float)
     assert len(f0) == len(flag) == len(prob) == total
     np.testing.assert_array_equal(f0, expected)
-    # Ningún bloque supera 8 s + 2 márgenes de 1 s: memoria acotada.
-    assert max(fake.calls) <= int(10 * sample_rate) + hop
+    # Ningún bloque supera 3 s + 2 márgenes de 0,5 s: memoria acotada.
+    assert max(fake.calls) <= int(4 * sample_rate) + hop
 
 
 def test_blocks_match_single_pass_on_real_audio(tmp_path: Path) -> None:

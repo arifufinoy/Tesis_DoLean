@@ -4,7 +4,7 @@
 # - MALLOC_ARENA_MAX limita la fragmentación de memoria de glibc.
 # - Worker con pool "solo": un único proceso (sin padre + hijo duplicando memoria).
 # - librosa solo se carga en el worker (importación diferida) y pYIN se ejecuta por
-#   bloques de 8 s, así la memoria no crece con la duración del audio.
+#   bloques de 3 s, así la memoria no crece con la duración del audio.
 set -e
 export MALLOC_ARENA_MAX=2
 alembic upgrade head

@@ -7,7 +7,9 @@ lógica propia de DoLean para mantener explícito el contrato del análisis.
 
 from __future__ import annotations
 
+import ctypes
 import gc
+import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +18,30 @@ import numpy as np
 
 
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+
+logger = logging.getLogger(__name__)
+
+
+def release_memory() -> None:
+    """Libera objetos y devuelve al sistema la memoria liberada (glibc la retiene)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # No es Linux/glibc: basta con el gc.
+        pass
+
+
+def current_memory_mb() -> float:
+    """Memoria residente actual del proceso en MB (Linux); 0 si no está disponible."""
+    try:
+        with open("/proc/self/statm", encoding="ascii") as statm:
+            pages = int(statm.read().split()[1])
+        import os
+
+        return pages * os.sysconf("SC_PAGE_SIZE") / 1_048_576
+    except (OSError, ValueError, IndexError):
+        return 0.0
 
 
 def _require_librosa():
@@ -85,7 +111,13 @@ def _pyin_by_blocks(
         voiced_flag[first:last] = block_flag[offset : offset + count]
         voiced_probability[first:last] = block_probability[offset : offset + count]
         del block_f0, block_flag, block_probability
-        gc.collect()
+        release_memory()
+        logger.info(
+            "pYIN bloque %d/%d listo, memoria %.0f MB",
+            first // block_frames + 1,
+            math.ceil(total_frames / block_frames),
+            current_memory_mb(),
+        )
     return f0, voiced_flag, voiced_probability
 
 
@@ -246,8 +278,8 @@ def analyze_pitch(
     max_gap_frames: int = 2,
     fmin_hz: float = 65.4064,
     fmax_hz: float = 2093.0,
-    block_seconds: float = 8.0,
-    margin_seconds: float = 1.0,
+    block_seconds: float = 3.0,
+    margin_seconds: float = 0.5,
 ) -> PitchAnalysisResult:
     """Analiza un audio monofónico usando pYIN y devuelve segmentos musicales.
 
