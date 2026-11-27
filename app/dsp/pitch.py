@@ -7,24 +7,86 @@ lógica propia de DoLean para mantener explícito el contrato del análisis.
 
 from __future__ import annotations
 
+import gc
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-
-try:
-    import librosa
-except ModuleNotFoundError:  # Permite probar las conversiones puras fuera del contenedor.
-    librosa = None  # type: ignore[assignment]
 
 
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
 
 def _require_librosa():
-    if librosa is None:
-        raise RuntimeError("librosa es necesaria para ejecutar el análisis DSP")
+    # Importación diferida: la API importa este módulo a través de la tarea Celery y no
+    # debe cargar librosa/numba (cientos de MB); solo el worker ejecuta el análisis.
+    try:
+        import librosa
+    except ModuleNotFoundError as exc:  # Permite probar las conversiones puras fuera del contenedor.
+        raise RuntimeError("librosa es necesaria para ejecutar el análisis DSP") from exc
     return librosa
+
+
+def _pyin_by_blocks(
+    librosa_module,
+    signal: np.ndarray,
+    sample_rate: int,
+    *,
+    fmin: float,
+    fmax: float,
+    frame_length: int,
+    hop_length: int,
+    block_seconds: float,
+    margin_seconds: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Ejecuta pYIN por bloques para acotar la memoria con audios largos.
+
+    La memoria de pYIN crece con el número de frames (una matriz de ~1200 estados por
+    frame). Cada bloque se analiza con un margen de audio real a ambos lados y solo se
+    conservan sus frames centrales, alineados con la rejilla global de `hop_length`,
+    de modo que los bordes artificiales de cada bloque quedan dentro del margen descartado.
+    Si el audio cabe en un bloque, el resultado es idéntico a una sola llamada a pYIN.
+    """
+
+    def run(chunk: np.ndarray):
+        return librosa_module.pyin(
+            chunk,
+            fmin=fmin,
+            fmax=fmax,
+            sr=sample_rate,
+            frame_length=frame_length,
+            hop_length=hop_length,
+            fill_na=np.nan,
+        )
+
+    total_frames = 1 + len(signal) // hop_length
+    block_frames = max(1, int(block_seconds * sample_rate) // hop_length)
+    if total_frames <= block_frames:
+        return run(signal)
+
+    margin_frames = max(
+        math.ceil(frame_length / hop_length),
+        int(margin_seconds * sample_rate) // hop_length,
+    )
+    f0 = np.full(total_frames, np.nan)
+    voiced_flag = np.zeros(total_frames, dtype=bool)
+    voiced_probability = np.zeros(total_frames)
+    for first in range(0, total_frames, block_frames):
+        last = min(total_frames, first + block_frames)
+        start_frame = max(0, first - margin_frames)
+        end_frame = min(total_frames, last + margin_frames)
+        start_sample = start_frame * hop_length
+        end_sample = min(len(signal), start_sample + (end_frame - start_frame) * hop_length)
+        block_f0, block_flag, block_probability = run(signal[start_sample:end_sample])
+        offset = first - start_frame
+        count = last - first
+        f0[first:last] = block_f0[offset : offset + count]
+        voiced_flag[first:last] = block_flag[offset : offset + count]
+        voiced_probability[first:last] = block_probability[offset : offset + count]
+        del block_f0, block_flag, block_probability
+        gc.collect()
+    return f0, voiced_flag, voiced_probability
 
 
 @dataclass(frozen=True)
@@ -184,6 +246,8 @@ def analyze_pitch(
     max_gap_frames: int = 2,
     fmin_hz: float = 65.4064,
     fmax_hz: float = 2093.0,
+    block_seconds: float = 8.0,
+    margin_seconds: float = 1.0,
 ) -> PitchAnalysisResult:
     """Analiza un audio monofónico usando pYIN y devuelve segmentos musicales.
 
@@ -204,14 +268,16 @@ def analyze_pitch(
     if signal.size == 0 or sample_rate <= 0:
         raise ValueError("El archivo no contiene una señal de audio válida")
     duration_seconds = float(signal.size / sample_rate)
-    f0, voiced_flag, voiced_probability = librosa_module.pyin(
+    f0, voiced_flag, voiced_probability = _pyin_by_blocks(
+        librosa_module,
         signal,
+        sample_rate,
         fmin=fmin_hz,
         fmax=min(fmax_hz, sample_rate / 2 - 1),
-        sr=sample_rate,
         frame_length=frame_length,
         hop_length=hop_length,
-        fill_na=np.nan,
+        block_seconds=block_seconds,
+        margin_seconds=margin_seconds,
     )
     frame_count = len(f0)
     frame_times = librosa_module.frames_to_time(

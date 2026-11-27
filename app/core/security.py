@@ -10,7 +10,10 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 
 from app.core.config import settings
 
-password_hasher = PasswordHasher()
+# Parámetros recomendados por OWASP para Argon2id (m=19 MiB, t=2, p=1). Usan ~3 veces
+# menos memoria que los valores por defecto (64 MiB), clave en instancias de 512 MB.
+# Los hashes existentes siguen verificándose porque cada hash guarda sus parámetros.
+password_hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 
 
 class InvalidTokenError(ValueError):

@@ -9,7 +9,7 @@ from app.db.session import SessionLocal
 from app.dsp.pitch import analyze_pitch
 from app.models import Analysis, NoteSegment, ProcessingJob, ProcessingStatus
 from app.storage.minio_storage import StorageError, download_file
-from app.tasks.celery_app import celery_app
+from app.tasks.celery_app import celery_app, peak_memory_mb
 
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,7 @@ def analyze_audio_task(self, analysis_id: str, job_id: str) -> None:
             source = Path(directory) / "normalized.wav"
             download_file(analysis.audio_file.normalized_storage_key, source)
             result = analyze_pitch(source)
+        logger.info("Análisis %s: pico de memoria del worker %.0f MB", analysis_id, peak_memory_mb())
 
         analysis.sample_rate = result.sample_rate
         analysis.duration_seconds = result.duration_seconds

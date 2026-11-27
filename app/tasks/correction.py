@@ -7,7 +7,7 @@ from app.db.session import SessionLocal
 from app.models import CorrectionRequest, ProcessedVersion, ProcessingJob, ProcessingStatus
 from app.services.correction import correct_segments
 from app.storage.minio_storage import download_file, put_file
-from app.tasks.celery_app import celery_app
+from app.tasks.celery_app import celery_app, peak_memory_mb
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ def correct_audio_task(self, correction_id: str, job_id: str) -> None:
             output = Path(directory) / "corrected.wav"
             download_file(source_audio.normalized_storage_key, source)
             correct_segments(source, output, correction.parameters["edits"])
+            logger.info("Corrección %s: pico de memoria del worker %.0f MB", correction_id, peak_memory_mb())
             storage_key = f"projects/{source_audio.project_id}/versions/{uuid.uuid4()}.wav"
             put_file(output, storage_key, "audio/wav")
             version = ProcessedVersion(
