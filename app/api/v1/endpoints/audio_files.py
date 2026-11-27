@@ -4,7 +4,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models import AudioFile, Project, User
 from app.schemas.audio import AudioFileListResponse, AudioFileResponse
-from app.services import audio_cache
+from app.services import analysis_precompute, audio_cache
 from app.services.audio import AudioToolError, AudioValidationError, inspect_audio, normalize_audio, safe_filename
 from app.storage.minio_storage import StorageError, put_file, remove_file, stream_file
 
@@ -57,6 +57,7 @@ def raise_audio_error(exc: Exception) -> None:
 )
 def upload_audio_file(
     project_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     upload: UploadFile = File(..., description="Archivo WAV o MP3 de máximo 50 MB y 3 minutos"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -102,6 +103,9 @@ def upload_audio_file(
         db.add(record)
         db.commit()
         db.refresh(record)
+        if settings.dsp_algorithm.lower() != "pyin":
+            # Se analiza en segundo plano tras responder: «Analizar audio» reutiliza el resultado.
+            background_tasks.add_task(analysis_precompute.precompute, normalized_key)
         return record
     except (AudioValidationError, AudioToolError, StorageError) as exc:
         for object_name in stored_objects:

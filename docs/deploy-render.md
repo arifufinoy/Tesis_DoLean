@@ -57,6 +57,9 @@ Arquitectura de producción (definida en `render.yaml`):
 ## Algoritmo de análisis (DSP_ALGORITHM)
 - `yin` (por defecto): YIN vectorizado con numpy/scipy (`app/dsp/yin.py`), ejecutado en la propia API
   tras responder (BackgroundTasks). Detecta a 11 025 Hz y refina la frecuencia de cada nota a 44,1 kHz:
-  error ≤ 2 cents de C2 a C7. ~0,35 s de CPU por 3 min de audio en un núcleo; en el plan gratuito, segundos.
+  error ≤ 2 cents de C2 a C7. ~0,25 s de CPU por 3 min de audio en un núcleo; en el plan gratuito, segundos.
+  Además, al terminar una carga la API analiza el audio en segundo plano (`app/services/analysis_precompute.py`)
+  y «Analizar audio» reutiliza ese resultado (o espera al cálculo en curso), así que la respuesta no depende
+  de la CPU del plan gratuito. El resultado vive en memoria: tras un reinicio se recalcula normalmente.
 - `pyin`: pYIN de librosa en el worker Celery (algoritmo original, ~8 s por segundo de audio en el plan gratuito).
 La corrección de afinación sigue ejecutándose en el worker (`dolean-worker`).

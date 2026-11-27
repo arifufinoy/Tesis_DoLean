@@ -63,7 +63,12 @@ def run_analysis(analysis_id: str, job_id: str) -> None:
                 timings["descarga"] = time.perf_counter() - phase
             else:
                 timings["caché"] = time.perf_counter() - phase
-            result = _analyze_file(source, timings)
+            if settings.dsp_algorithm.lower() == "pyin":
+                result = _analyze_file(source, timings)
+            else:
+                from app.services import analysis_precompute
+
+                result = analysis_precompute.get_or_compute(key, source, timings)
         logger.info(
             "Análisis %s (%s): %d notas en %.2f s, pico de memoria %.0f MB",
             analysis_id,

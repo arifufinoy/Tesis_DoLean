@@ -38,8 +38,10 @@ def _read_wav(path: str | Path) -> tuple[np.ndarray, int]:
     try:
         import soundfile
 
-        data, sample_rate = soundfile.read(str(path), dtype="float32", always_2d=True)
-        return data.mean(axis=1).astype(np.float32, copy=False), int(sample_rate)
+        data, sample_rate = soundfile.read(str(path), dtype="float32", always_2d=False)
+        if data.ndim > 1:
+            data = data.mean(axis=1).astype(np.float32, copy=False)
+        return data, int(sample_rate)
     except ModuleNotFoundError:
         with wave.open(str(path), "rb") as handle:
             channels, width, sample_rate = handle.getnchannels(), handle.getsampwidth(), handle.getframerate()
@@ -56,21 +58,35 @@ def _resample(signal: np.ndarray, source_rate: int, target_rate: int) -> np.ndar
     divisor = math.gcd(source_rate, target_rate)
     up, down = target_rate // divisor, source_rate // divisor
     # FIR corto (Kaiser) suficiente para análisis de tono; ~3x más rápido que el filtro por defecto.
-    taps = sp_signal.firwin(8 * max(up, down) + 1, 0.9 / max(up, down), window=("kaiser", 6.0)) * up
-    return sp_signal.upfirdn(taps, signal.astype(np.float32), up, down)[
+    # Coeficientes en float32: upfirdn usa entonces la ruta float32 (la mitad de trabajo y memoria).
+    taps = (sp_signal.firwin(8 * max(up, down) + 1, 0.9 / max(up, down), window=("kaiser", 6.0)) * up).astype(np.float32)
+    return sp_signal.upfirdn(taps, signal.astype(np.float32, copy=False), up, down)[
         (len(taps) - 1) // 2 // down : (len(taps) - 1) // 2 // down + int(np.ceil(len(signal) * up / down))
     ].astype(np.float32)
 
 
-def _cmndf(frames: np.ndarray, win_length: int, min_period: int, max_period: int) -> np.ndarray:
-    """Función de diferencia media normalizada acumulada (CMNDF) por trama, vía FFT."""
+def _cmndf(
+    frames: np.ndarray,
+    win_length: int,
+    min_period: int,
+    max_period: int,
+    energy: np.ndarray | None = None,
+) -> np.ndarray:
+    """Función de diferencia media normalizada acumulada (CMNDF) por trama, vía FFT.
+
+    `energy` (opcional) es la energía de las ventanas desplazadas ya calculada; si falta se
+    obtiene con una suma acumulada por trama, como librosa.
+    """
     frame_length = frames.shape[0]
     a = sp_fft.rfft(frames, frame_length, axis=0)
     b = sp_fft.rfft(frames[win_length::-1, :], frame_length, axis=0)
     acf = sp_fft.irfft(a * b, frame_length, axis=0)[win_length:]
     del a, b
-    energy = np.cumsum(frames.astype(np.float64) ** 2, axis=0)
-    energy = (energy[win_length:] - energy[:-win_length]).astype(np.float32)
+    if energy is None:
+        energy = np.cumsum(frames.astype(np.float64) ** 2, axis=0)
+        energy = (energy[win_length:] - energy[:-win_length]).astype(np.float32)
+    else:
+        energy = np.array(energy, dtype=np.float32)
     energy[np.abs(energy) < 1e-6] = 0
     acf[np.abs(acf) < 1e-6] = 0
     difference = energy[0:1, :] + energy - 2 * acf
@@ -128,13 +144,20 @@ def yin_pitch(
     max_period = min(int(np.ceil(sample_rate / fmin)) + 1, frame_length - win_length - 1)
     padded = np.pad(signal.astype(np.float32), frame_length // 2, mode="constant")
     total_frames = 1 + (len(padded) - frame_length) // hop_length
-    frames_view = np.lib.stride_tricks.sliding_window_view(padded, frame_length)[::hop_length].T
+    # Tramas como filas: copiar bloques de filas contiguas es mucho más rápido que reunir columnas.
+    frame_rows = np.lib.stride_tricks.sliding_window_view(padded, frame_length)[::hop_length]
+    # Energía de todas las ventanas desplazadas con UNA suma acumulada sobre la señal (en vez de
+    # una por trama): fila r de la trama f = suma de padded[f·hop + r + 1 : f·hop + r + 1 + win]².
+    squares = np.concatenate(([0.0], np.cumsum(np.square(padded, dtype=np.float64))))
+    window_energy = squares[win_length + 1 :] - squares[1:-win_length]
+    del squares
+    energy_view = np.lib.stride_tricks.sliding_window_view(window_energy, frame_length - win_length)[::hop_length].T
     f0 = np.empty(total_frames)
     aperiodicity = np.empty(total_frames)
     for start in range(0, total_frames, block_frames):
         stop = min(total_frames, start + block_frames)
-        block = np.ascontiguousarray(frames_view[:, start:stop])
-        cmndf = _cmndf(block, win_length, min_period, max_period)
+        block = np.ascontiguousarray(frame_rows[start:stop]).T
+        cmndf = _cmndf(block, win_length, min_period, max_period, energy_view[:, start:stop])
         f0[start:stop], aperiodicity[start:stop] = _yin_block(cmndf, min_period, sample_rate)
     voiced = (aperiodicity < VOICED_THRESHOLD) & (f0 >= fmin * 0.97) & (f0 <= fmax * 1.03)
     f0 = np.where(voiced, f0, np.nan)
