@@ -23,6 +23,11 @@ NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 logger = logging.getLogger(__name__)
 
 
+def _progress(message: str) -> None:
+    """Traza de progreso del análisis con la memoria actual (stdout, visible en los logs)."""
+    print(f"[dsp] {message} · memoria {current_memory_mb():.0f} MB", flush=True)
+
+
 def release_memory() -> None:
     """Libera objetos y devuelve al sistema la memoria liberada (glibc la retiene)."""
     gc.collect()
@@ -112,11 +117,8 @@ def _pyin_by_blocks(
         voiced_probability[first:last] = block_probability[offset : offset + count]
         del block_f0, block_flag, block_probability
         release_memory()
-        logger.info(
-            "pYIN bloque %d/%d listo, memoria %.0f MB",
-            first // block_frames + 1,
-            math.ceil(total_frames / block_frames),
-            current_memory_mb(),
+        _progress(
+            f"pYIN bloque {first // block_frames + 1}/{math.ceil(total_frames / block_frames)}"
         )
     return f0, voiced_flag, voiced_probability
 
@@ -165,6 +167,47 @@ def frequency_to_pitch(frequency_hz: float) -> tuple[float, int, str, float]:
     return midi, nearest_midi, midi_to_note_name(nearest_midi), deviation_cents
 
 
+def _frame_rms(signal: np.ndarray, frame_length: int, hop_length: int) -> np.ndarray:
+    """RMS por frame equivalente a `librosa.feature.rms(center=True, pad_mode="constant")`.
+
+    librosa materializa todos los frames (frames × frame_length muestras): con 3 minutos de
+    audio son cientos de MB. Aquí se usa una suma acumulada de cuadrados, O(n) en memoria.
+    """
+    # Frame i cubre las muestras [i*hop - pad, i*hop - pad + frame_length) de la señal con
+    # relleno de ceros a ambos lados: basta con recortar los índices al rango real.
+    pad = frame_length // 2
+    total = len(signal)
+    frame_count = 1 + (total + 2 * pad - frame_length) // hop_length
+    cumulative = np.square(signal, dtype=np.float64)
+    np.cumsum(cumulative, out=cumulative)
+    starts = np.arange(frame_count) * hop_length - pad
+    ends = np.minimum(starts + frame_length, total)
+    starts = np.maximum(starts, 0)
+    upper = np.where(ends > 0, cumulative[np.maximum(ends, 1) - 1], 0.0)
+    lower = np.where(starts > 0, cumulative[np.maximum(starts, 1) - 1], 0.0)
+    del cumulative
+    power = (upper - lower) / frame_length
+    return np.sqrt(np.maximum(power, 0.0))
+
+
+def _nonsilent_intervals(
+    signal: np.ndarray, frame_length: int, hop_length: int, top_db: float
+) -> np.ndarray:
+    """Equivalente a `librosa.effects.split(y, top_db, ref=np.max)` con memoria acotada."""
+    rms = _frame_rms(signal, frame_length, hop_length)
+    amin = 1e-5
+    reference = max(amin, float(rms.max())) if rms.size else amin
+    db = 20.0 * np.log10(np.maximum(amin, rms)) - 20.0 * np.log10(reference)
+    non_silent = db > -top_db
+    edges = [np.flatnonzero(np.diff(non_silent.astype(int))) + 1]
+    if non_silent.size and non_silent[0]:
+        edges.insert(0, np.array([0]))
+    if non_silent.size and non_silent[-1]:
+        edges.append(np.array([len(non_silent)]))
+    samples = np.minimum(np.concatenate(edges) * hop_length, signal.shape[-1])
+    return samples.reshape((-1, 2))
+
+
 def _activity_mask(
     signal: np.ndarray,
     frame_count: int,
@@ -172,13 +215,7 @@ def _activity_mask(
     hop_length: int,
     top_db: float,
 ) -> np.ndarray:
-    librosa_module = _require_librosa()
-    intervals = librosa_module.effects.split(
-        signal,
-        top_db=top_db,
-        frame_length=frame_length,
-        hop_length=hop_length,
-    )
+    intervals = _nonsilent_intervals(signal, frame_length, hop_length, top_db)
     frame_centers = np.arange(frame_count) * hop_length + frame_length / 2
     active = np.zeros(frame_count, dtype=bool)
     for start, end in intervals:
@@ -300,6 +337,7 @@ def analyze_pitch(
     if signal.size == 0 or sample_rate <= 0:
         raise ValueError("El archivo no contiene una señal de audio válida")
     duration_seconds = float(signal.size / sample_rate)
+    _progress(f"inicio análisis: {duration_seconds:.1f} s a {sample_rate} Hz")
     f0, voiced_flag, voiced_probability = _pyin_by_blocks(
         librosa_module,
         signal,
@@ -315,6 +353,7 @@ def analyze_pitch(
     frame_times = librosa_module.frames_to_time(
         np.arange(frame_count), sr=sample_rate, hop_length=hop_length
     )
+    _progress("pYIN completo")
     active = _activity_mask(
         signal,
         frame_count,
@@ -322,6 +361,7 @@ def analyze_pitch(
         hop_length,
         activity_top_db,
     )
+    _progress("detección de actividad completa")
     segments = _build_segments(
         f0,
         voiced_flag,

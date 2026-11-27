@@ -59,3 +59,45 @@ def test_blocks_match_single_pass_on_real_audio(tmp_path: Path) -> None:
     for a, b in zip(single.notes, blocks.notes):
         assert b.frequency_hz == pytest.approx(a.frequency_hz, abs=0.5)
         assert b.start_time == pytest.approx(a.start_time, abs=0.05)
+
+
+def _naive_rms(signal, frame_length, hop_length):
+    """Definición literal de librosa.feature.rms(center=True, pad_mode='constant')."""
+    padded = np.pad(signal.astype(np.float64), frame_length // 2, mode="constant")
+    count = 1 + (len(padded) - frame_length) // hop_length
+    frames = np.stack([padded[i * hop_length : i * hop_length + frame_length] for i in range(count)])
+    return np.sqrt(np.mean(frames**2, axis=1))
+
+
+@pytest.mark.parametrize("length", [100, 2048, 44_100, 123_457])
+def test_frame_rms_matches_librosa_definition(length: int) -> None:
+    from app.dsp.pitch import _frame_rms
+
+    rng = np.random.default_rng(length)
+    signal = (rng.standard_normal(length) * 0.3).astype(np.float32)
+    np.testing.assert_allclose(_frame_rms(signal, 2048, 256), _naive_rms(signal, 2048, 256), rtol=1e-6, atol=1e-9)
+
+
+def test_nonsilent_intervals_find_tones_between_silences() -> None:
+    from app.dsp.pitch import _nonsilent_intervals
+
+    sr = 44_100
+    tone = 0.5 * np.sin(2 * np.pi * 440 * np.arange(sr) / sr)
+    signal = np.concatenate([np.zeros(sr), tone, np.zeros(sr), tone, np.zeros(sr // 2)]).astype(np.float32)
+    intervals = _nonsilent_intervals(signal, 2048, 256, 35.0)
+    assert len(intervals) == 2
+    for (start, end), expected in zip(intervals, [(sr, 2 * sr), (3 * sr, 4 * sr)]):
+        assert abs(start - expected[0]) <= 2048 and abs(end - expected[1]) <= 2048
+
+
+def test_nonsilent_intervals_match_librosa_split() -> None:
+    librosa = pytest.importorskip("librosa")
+    from app.dsp.pitch import _nonsilent_intervals
+
+    rng = np.random.default_rng(7)
+    sr = 22_050
+    parts = [np.zeros(sr // 2), 0.4 * np.sin(2 * np.pi * 330 * np.arange(sr) / sr), rng.standard_normal(sr // 3) * 1e-4,
+             0.2 * np.sin(2 * np.pi * 523 * np.arange(sr) / sr), np.zeros(sr // 4)]
+    signal = np.concatenate(parts).astype(np.float32)
+    expected = librosa.effects.split(signal, top_db=35, frame_length=2048, hop_length=256)
+    np.testing.assert_array_equal(_nonsilent_intervals(signal, 2048, 256, 35.0), expected)
