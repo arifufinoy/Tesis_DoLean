@@ -1,0 +1,28 @@
+$kind: http-request
+url: "{{api_url}}/jobs/{{correction_job_id}}"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: beforeRequest
+    code: setTimeout(() => {}, 2000);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+
+      const j = pm.response.json();
+      pm.test("Job corrección sin error", () => pm.expect(j.status).to.not.eql("failed"));
+      const k = "poll_correction";
+      const n = Number(pm.collectionVariables.get(k) || 0);
+      if (["pending","processing"].includes(j.status) && n < 30) {
+        pm.collectionVariables.set(k, n + 1);
+        pm.execution.setNextRequest(pm.info.requestName);
+      } else {
+        pm.collectionVariables.set(k, 0);
+        pm.test("Job corrección completado", () => pm.expect(j.status).to.eql("completed"));
+      }
+    language: text/javascript
+order: 2000

@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{api_url}}/auth/reset-password"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "token": "{{reset_token}}",
+      "new_password": "{{reset_password}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: pm.test("Estado 200", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 3000

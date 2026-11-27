@@ -17,11 +17,14 @@ def get_client() -> Minio:
         access_key=settings.minio_access_key,
         secret_key=settings.minio_secret_key,
         secure=settings.minio_secure,
+        region=settings.minio_region or None,
     )
 
 
 def ensure_bucket(client: Minio | None = None) -> Minio:
     client = client or get_client()
+    if not settings.minio_auto_create_bucket:
+        return client
     try:
         if not client.bucket_exists(settings.minio_bucket):
             client.make_bucket(settings.minio_bucket)

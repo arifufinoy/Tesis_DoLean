@@ -1,0 +1,28 @@
+$kind: http-request
+url: "{{api_url}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "password": "{{password}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      pm.collectionVariables.set("email", `qa_${Date.now()}@dolean.dev`);
+      pm.collectionVariables.set("password", "Seguro123!");
+      pm.collectionVariables.set("new_password", "NuevaClave123!");
+      pm.collectionVariables.set("reset_password", "Restablecida123!");
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 201", () => pm.response.to.have.status(201));
+      pm.collectionVariables.set("user_id", pm.response.json().id);
+    language: text/javascript
+order: 1000

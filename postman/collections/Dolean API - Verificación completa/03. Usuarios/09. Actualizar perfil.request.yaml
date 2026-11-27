@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{api_url}}/users/me"
+method: PATCH
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "display_name": "Usuario QA",
+      "bio": "Perfil de prueba de DoLean"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.test("Nombre actualizado", () => pm.expect(pm.response.json().display_name).to.eql("Usuario QA"));
+    language: text/javascript
+order: 2000

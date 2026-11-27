@@ -1,0 +1,24 @@
+$kind: collection
+description: Todos los endpoints de la API Dolean en orden de ejecución. Ejecutar con el Collection Runner.
+variables:
+  base_url: http://localhost:8000
+  api_url: "{{base_url}}/api/v1"
+  mailpit_url: http://localhost:8025
+  email: ""
+  password: ""
+  new_password: ""
+  reset_password: ""
+  access_token: ""
+  refresh_token: ""
+  user_id: ""
+  reset_token: ""
+  project_id: ""
+  audio_file_id: ""
+  analysis_id: ""
+  job_id: ""
+  note_id: ""
+  target_midi: ""
+  correction_job_id: ""
+  version_id: ""
+  poll_analysis: ""
+  poll_correction: ""

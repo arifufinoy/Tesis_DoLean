@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,14 +17,20 @@ class Settings(BaseSettings):
     minio_secret_key: str = "change-me-minio"
     minio_secure: bool = False
     minio_bucket: str = "audio-files"
+    minio_region: str | None = None
+    minio_auto_create_bucket: bool = True
     cors_origins: str = Field(default="http://localhost:3000,http://localhost:5173")
     jwt_secret_key: str = "change-me-local-jwt-secret-at-least-32-characters"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 30
     password_reset_expire_minutes: int = 30
-    smtp_host: str = "mailpit"
+    smtp_host: str | None = "mailpit"
     smtp_port: int = 1025
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_starttls: bool = False
+    smtp_use_ssl: bool = False
     smtp_from_email: str = "no-reply@dolean.local"
     password_reset_url: str = "http://localhost:3000/reset-password"
     audio_max_size_bytes: int = 50 * 1024 * 1024
@@ -39,6 +45,43 @@ class Settings(BaseSettings):
     dsp_fmin_hz: float = 65.4064
     dsp_fmax_hz: float = 2093.0
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore")
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        """Los proveedores (Render, Heroku) entregan postgres:// o postgresql://; SQLAlchemy necesita el driver psycopg."""
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+psycopg://" + value[len(prefix):]
+        return value
+
+    @field_validator("minio_endpoint")
+    @classmethod
+    def strip_endpoint_scheme(cls, value: str) -> str:
+        return value.removeprefix("https://").removeprefix("http://").rstrip("/")
+
+    @model_validator(mode="after")
+    def check_production_settings(self) -> "Settings":
+        if self.environment.lower() != "production":
+            return self
+        problems = []
+        if "change-me" in self.jwt_secret_key or len(self.jwt_secret_key) < 32:
+            problems.append("JWT_SECRET_KEY debe ser un secreto propio de al menos 32 caracteres")
+        if "change-me" in self.minio_secret_key:
+            problems.append("MINIO_SECRET_KEY no puede ser el valor por defecto")
+        if any(host in self.database_url for host in ("localhost", "127.0.0.1", "@db:")):
+            problems.append("DATABASE_URL apunta a un host local")
+        if any(host in self.redis_url for host in ("localhost", "127.0.0.1", "//redis:")):
+            problems.append("REDIS_URL apunta a un host local")
+        if any(host in self.minio_endpoint for host in ("localhost", "127.0.0.1", "minio:")):
+            problems.append("MINIO_ENDPOINT apunta a un host local")
+        if problems:
+            raise ValueError("Configuración de producción inválida: " + "; ".join(problems))
+        return self
+
+    @property
+    def smtp_enabled(self) -> bool:
+        return bool(self.smtp_host and self.smtp_host.strip())
 
     @property
     def cors_origin_list(self) -> list[str]:

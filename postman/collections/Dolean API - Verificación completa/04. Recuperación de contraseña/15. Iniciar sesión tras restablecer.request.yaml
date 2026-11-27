@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{api_url}}/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "password": "{{reset_password}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const r = pm.response.json();
+      pm.collectionVariables.set("access_token", r.access_token);
+      pm.collectionVariables.set("refresh_token", r.refresh_token);
+    language: text/javascript
+order: 4000

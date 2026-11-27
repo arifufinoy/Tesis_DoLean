@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{api_url}}/users/me"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.test("Email coincide", () => pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get("email")));
+    language: text/javascript
+order: 1000

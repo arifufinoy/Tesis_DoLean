@@ -1,0 +1,116 @@
+# Blueprint de Render para DoLean (API + worker Celery + PostgreSQL + Redis).
+# El almacenamiento de audio va en un bucket S3 compatible (Cloudflare R2, AWS S3...).
+# Los valores marcados con sync: false se cargan a mano en el panel de Render; nunca en el repositorio.
+
+envVarGroups:
+  - name: dolean-shared
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: MINIO_SECURE
+        value: "true"
+      - key: MINIO_AUTO_CREATE_BUCKET
+        value: "false"
+      - key: AUDIO_MAX_SIZE_BYTES
+        value: "52428800"
+      - key: AUDIO_MAX_DURATION_SECONDS
+        value: "180"
+
+services:
+  - type: web
+    name: dolean-api
+    runtime: docker
+    plan: starter
+    region: oregon
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    dockerCommand: sh scripts/start-web.sh
+    envVars:
+      - fromGroup: dolean-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dolean-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: dolean-redis
+          property: connectionString
+      - key: MINIO_ENDPOINT
+        sync: false
+      - key: MINIO_ACCESS_KEY
+        sync: false
+      - key: MINIO_SECRET_KEY
+        sync: false
+      - key: MINIO_BUCKET
+        sync: false
+      - key: MINIO_REGION
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_STARTTLS
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: PASSWORD_RESET_URL
+        sync: false
+
+  - type: worker
+    name: dolean-worker
+    runtime: docker
+    plan: starter
+    region: oregon
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerCommand: celery -A app.tasks.celery_app.celery_app worker --loglevel=INFO --concurrency=1
+    envVars:
+      - fromGroup: dolean-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dolean-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: dolean-redis
+          property: connectionString
+      - key: MINIO_ENDPOINT
+        sync: false
+      - key: MINIO_ACCESS_KEY
+        sync: false
+      - key: MINIO_SECRET_KEY
+        sync: false
+      - key: MINIO_BUCKET
+        sync: false
+      - key: MINIO_REGION
+        sync: false
+
+  - type: keyvalue
+    name: dolean-redis
+    plan: free
+    region: oregon
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+databases:
+  - name: dolean-db
+    plan: basic-256mb
+    region: oregon
+    databaseName: dolean
+    user: dolean
+    ipAllowList: []

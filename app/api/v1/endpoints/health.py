@@ -34,18 +34,21 @@ def readiness_payload() -> tuple[ReadinessResponse, int]:
         logger.exception("Redis readiness check failed")
         checks["redis"] = "unavailable"
     try:
-        Minio(settings.minio_endpoint, access_key=settings.minio_access_key, secret_key=settings.minio_secret_key, secure=settings.minio_secure).list_buckets()
+        client = Minio(settings.minio_endpoint, access_key=settings.minio_access_key, secret_key=settings.minio_secret_key, secure=settings.minio_secure, region=settings.minio_region or None)
+        if not client.bucket_exists(settings.minio_bucket) and not settings.minio_auto_create_bucket:
+            raise RuntimeError("El bucket de audio no existe")
         checks["minio"] = "ok"
     except Exception:
         logger.exception("MinIO readiness check failed")
         checks["minio"] = "unavailable"
-    try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=1) as smtp:
-            smtp.noop()
-        checks["mailpit"] = "ok"
-    except Exception:
-        logger.exception("Mailpit readiness check failed")
-        checks["mailpit"] = "unavailable"
+    if settings.smtp_enabled and settings.environment.lower() != "production":
+        try:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=1) as smtp:
+                smtp.noop()
+            checks["mailpit"] = "ok"
+        except Exception:
+            logger.exception("Mailpit readiness check failed")
+            checks["mailpit"] = "unavailable"
     ready = all(value == "ok" for value in checks.values())
     return ReadinessResponse(status="ready" if ready else "not_ready", checks=checks, timestamp=datetime.now(timezone.utc)), status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE
 

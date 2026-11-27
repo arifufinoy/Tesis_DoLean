@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{mailpit_url}}/api/v1/message/latest"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: setTimeout(() => {}, 2000);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const m = pm.response.json();
+      const text = m.Text || "";
+      const match = text.match(/token=([A-Za-z0-9_\-]+)/);
+      pm.test("Correo con token encontrado", () => pm.expect(match).to.not.be.null);
+      pm.test("Correo enviado al usuario", () => pm.expect(JSON.stringify(m.To)).to.include(pm.collectionVariables.get("email")));
+      if (match) pm.collectionVariables.set("reset_token", match[1]);
+    language: text/javascript
+order: 2000

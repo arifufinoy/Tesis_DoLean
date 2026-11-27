@@ -18,7 +18,14 @@ def send_password_reset_email(recipient: str, token: str) -> None:
         f"Usa este enlace antes de {settings.password_reset_expire_minutes} minutos:\n{reset_url}\n\n"
         "Si no solicitaste este cambio, ignora este mensaje."
     )
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=5) as smtp:
+    if not settings.smtp_enabled:
+        raise OSError("SMTP no está configurado")
+    smtp_class = smtplib.SMTP_SSL if settings.smtp_use_ssl else smtplib.SMTP
+    with smtp_class(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
+        if settings.smtp_starttls and not settings.smtp_use_ssl:
+            smtp.starttls()
+        if settings.smtp_username:
+            smtp.login(settings.smtp_username, settings.smtp_password or "")
         smtp.send_message(message)
     logger.info("Password reset email queued for recipient")
 

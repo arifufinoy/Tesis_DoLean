@@ -1,0 +1,16 @@
+$kind: http-request
+url: "{{api_url}}/audio-files/{{audio_file_id}}/analyses"
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 202", () => pm.response.to.have.status(202));
+      const r = pm.response.json();
+      pm.collectionVariables.set("analysis_id", r.analysis_id);
+      pm.collectionVariables.set("job_id", r.job_id);
+    language: text/javascript
+order: 1000
