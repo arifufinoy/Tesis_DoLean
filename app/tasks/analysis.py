@@ -2,9 +2,11 @@
 
 import logging
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
+from app.core.config import settings
 from app.db.session import SessionLocal
 from app.dsp.pitch import analyze_pitch
 from app.models import Analysis, NoteSegment, ProcessingJob, ProcessingStatus
@@ -15,9 +17,24 @@ from app.tasks.celery_app import celery_app, peak_memory_mb
 logger = logging.getLogger(__name__)
 
 
+def _analyze_file(source: Path):
+    """Elige el analizador según DSP_ALGORITHM (yin por defecto, pyin opcional)."""
+    if settings.dsp_algorithm.lower() == "pyin":
+        return analyze_pitch(source)
+    from app.dsp.yin import analyze_pitch_yin
+
+    return analyze_pitch_yin(source)
+
+
 @celery_app.task(bind=True, name="dolean.analysis.pitch")
 def analyze_audio_task(self, analysis_id: str, job_id: str) -> None:
     del self
+    run_analysis(analysis_id, job_id)
+
+
+def run_analysis(analysis_id: str, job_id: str) -> None:
+    """Ejecuta y persiste un análisis. Se usa desde Celery (pyin) o en la API (yin)."""
+    started = time.perf_counter()
     db = SessionLocal()
     analysis_uuid = uuid.UUID(analysis_id)
     job_uuid = uuid.UUID(job_id)
@@ -36,8 +53,15 @@ def analyze_audio_task(self, analysis_id: str, job_id: str) -> None:
         with tempfile.TemporaryDirectory(prefix="dolean-analysis-") as directory:
             source = Path(directory) / "normalized.wav"
             download_file(analysis.audio_file.normalized_storage_key, source)
-            result = analyze_pitch(source)
-        logger.info("Análisis %s: pico de memoria del worker %.0f MB", analysis_id, peak_memory_mb())
+            result = _analyze_file(source)
+        logger.info(
+            "Análisis %s (%s): %d notas en %.2f s, pico de memoria %.0f MB",
+            analysis_id,
+            settings.dsp_algorithm,
+            len(result.notes),
+            time.perf_counter() - started,
+            peak_memory_mb(),
+        )
 
         analysis.sample_rate = result.sample_rate
         analysis.duration_seconds = result.duration_seconds

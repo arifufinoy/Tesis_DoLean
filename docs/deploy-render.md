@@ -53,3 +53,10 @@ Arquitectura de producción (definida en `render.yaml`):
 
 ## App móvil
 `EXPO_PUBLIC_API_URL=https://<servicio>.onrender.com/api/v1` en el `.env` de la app (o en EAS).
+
+## Algoritmo de análisis (DSP_ALGORITHM)
+- `yin` (por defecto): YIN vectorizado con numpy/scipy (`app/dsp/yin.py`), ejecutado en la propia API
+  tras responder (BackgroundTasks). Detecta a 11 025 Hz y refina la frecuencia de cada nota a 44,1 kHz:
+  error ≤ 2 cents de C2 a C7. ~0,35 s de CPU por 3 min de audio en un núcleo; en el plan gratuito, segundos.
+- `pyin`: pYIN de librosa en el worker Celery (algoritmo original, ~8 s por segundo de audio en el plan gratuito).
+La corrección de afinación sigue ejecutándose en el worker (`dolean-worker`).

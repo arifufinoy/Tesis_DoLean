@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     minio_region: str | None = None
     minio_auto_create_bucket: bool = True
     worker_wake_url: str | None = None
+    # "yin": YIN numpy en la propia API (segundos). "pyin": pYIN con librosa en el worker Celery.
+    dsp_algorithm: str = "yin"
     cors_origins: str = Field(default="http://localhost:3000,http://localhost:5173")
     jwt_secret_key: str = "change-me-local-jwt-secret-at-least-32-characters"
     jwt_algorithm: str = "HS256"

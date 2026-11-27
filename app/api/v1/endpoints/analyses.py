@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -10,7 +10,8 @@ from app.db.session import get_db
 from app.models import Analysis, AudioFile, NoteSegment, ProcessingJob, ProcessingStatus, Project, User
 from app.schemas.audio import AnalysisNotesResponse, AnalysisResponse, AnalysisStartResponse, ProcessingJobResponse
 from app.services.worker_wake import wake_worker
-from app.tasks.analysis import analyze_audio_task
+from app.core.config import settings
+from app.tasks.analysis import analyze_audio_task, run_analysis
 
 
 router = APIRouter(tags=["analyses"])
@@ -60,6 +61,7 @@ def _is_stale(analysis: Analysis) -> bool:
 )
 def create_analysis(
     audio_file_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AnalysisStartResponse:
@@ -93,6 +95,16 @@ def create_analysis(
     db.commit()
     db.refresh(analysis)
     db.refresh(job)
+    if settings.dsp_algorithm.lower() != "pyin":
+        # YIN numpy: se ejecuta en la propia API tras responder (segundos, sin esperar al worker).
+        background_tasks.add_task(run_analysis, str(analysis.id), str(job.id))
+        return AnalysisStartResponse(
+            analysis_id=analysis.id,
+            job_id=job.id,
+            status=analysis.status,
+            analysis_url=f"/api/v1/analyses/{analysis.id}",
+            status_url=f"/api/v1/jobs/{job.id}",
+        )
     try:
         task = analyze_audio_task.delay(str(analysis.id), str(job.id))
         wake_worker(min_interval_seconds=0)
