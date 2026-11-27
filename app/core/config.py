@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     minio_bucket: str = "audio-files"
     minio_region: str | None = None
     minio_auto_create_bucket: bool = True
+    worker_wake_url: str | None = None
     cors_origins: str = Field(default="http://localhost:3000,http://localhost:5173")
     jwt_secret_key: str = "change-me-local-jwt-secret-at-least-32-characters"
     jwt_algorithm: str = "HS256"

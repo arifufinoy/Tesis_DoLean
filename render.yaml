@@ -1,5 +1,7 @@
 # Blueprint de Render para DoLean - variante GRATUITA (la que está desplegada).
-# - API + worker Celery en un solo Web Service free (scripts/start-free.sh).
+# - API: Web Service free `dolean-api` (scripts/start-api.sh, sin librosa).
+# - Worker Celery: Web Service free `dolean-worker` (scripts/start-worker-web.sh), 512 MB propios;
+#   la API lo despierta con WORKER_WAKE_URL al encolar trabajo.
 # - Redis: Render Key Value free (red interna).
 # - PostgreSQL: Neon proyecto 'dolean' (Oregon, DATABASE_URL manual).
 # - Audios: Neon Object Storage, proyecto 'dolean-audio' (Ohio, bucket 'uploads', MINIO_* manuales).
@@ -36,7 +38,7 @@ services:
     branch: main
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    dockerCommand: sh scripts/start-free.sh
+    dockerCommand: sh scripts/start-api.sh
     envVars:
       - fromGroup: dolean-shared
       - key: DATABASE_URL
@@ -71,6 +73,37 @@ services:
       - key: SMTP_FROM_EMAIL
         sync: false
       - key: PASSWORD_RESET_URL
+        sync: false
+      - key: WORKER_WAKE_URL
+        value: https://dolean-worker.onrender.com/
+
+  - type: web
+    name: dolean-worker
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    dockerCommand: sh scripts/start-worker-web.sh
+    envVars:
+      - fromGroup: dolean-shared
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: dolean-redis
+          property: connectionString
+      - key: MINIO_ENDPOINT
+        sync: false
+      - key: MINIO_ACCESS_KEY
+        sync: false
+      - key: MINIO_SECRET_KEY
+        sync: false
+      - key: MINIO_BUCKET
+        sync: false
+      - key: MINIO_REGION
         sync: false
 
   - type: keyvalue

@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
@@ -8,6 +9,7 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models import Analysis, AudioFile, NoteSegment, ProcessingJob, ProcessingStatus, Project, User
 from app.schemas.audio import AnalysisNotesResponse, AnalysisResponse, AnalysisStartResponse, ProcessingJobResponse
+from app.services.worker_wake import wake_worker
 from app.tasks.analysis import analyze_audio_task
 
 
@@ -38,6 +40,18 @@ def owned_analysis(analysis_id: uuid.UUID, user_id: uuid.UUID, db: Session) -> A
     return analysis
 
 
+STALE_ANALYSIS_AFTER = timedelta(minutes=45)
+
+
+def _is_stale(analysis: Analysis) -> bool:
+    updated = analysis.updated_at or analysis.created_at
+    if updated is None:
+        return False
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - updated > STALE_ANALYSIS_AFTER
+
+
 @router.post(
     "/audio-files/{audio_file_id}/analyses",
     response_model=AnalysisStartResponse,
@@ -58,6 +72,16 @@ def create_analysis(
         )
         .order_by(Analysis.created_at.desc())
     )
+    if active_analysis is not None and _is_stale(active_analysis):
+        # El worker se reinició a mitad del trabajo: se marca como fallido para no bloquear al usuario.
+        active_analysis.status = ProcessingStatus.FAILED
+        active_analysis.error_message = "El análisis se interrumpió (reinicio del servidor). Vuelve a intentarlo."
+        for stale_job in db.scalars(select(ProcessingJob).where(ProcessingJob.analysis_id == active_analysis.id)):
+            if stale_job.status in (ProcessingStatus.PENDING, ProcessingStatus.PROCESSING):
+                stale_job.status = ProcessingStatus.FAILED
+                stale_job.error_message = active_analysis.error_message
+        db.commit()
+        active_analysis = None
     if active_analysis is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ya existe un análisis en ejecución")
 
@@ -71,6 +95,7 @@ def create_analysis(
     db.refresh(job)
     try:
         task = analyze_audio_task.delay(str(analysis.id), str(job.id))
+        wake_worker(min_interval_seconds=0)
         job.celery_task_id = task.id
         db.commit()
     except Exception as exc:
@@ -141,4 +166,6 @@ def get_job(
     )
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trabajo no encontrado")
+    if job.status in (ProcessingStatus.PENDING, ProcessingStatus.PROCESSING):
+        wake_worker()  # Mantiene despierto al worker gratuito mientras se consulta el trabajo.
     return job
