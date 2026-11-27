@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models import AudioFile, Project, User
 from app.schemas.audio import AudioFileListResponse, AudioFileResponse
+from app.services import audio_cache
 from app.services.audio import AudioToolError, AudioValidationError, inspect_audio, normalize_audio, safe_filename
 from app.storage.minio_storage import StorageError, put_file, remove_file, stream_file
 
@@ -82,6 +83,7 @@ def upload_audio_file(
             stored_objects.append(original_key)
             put_file(normalized, normalized_key, "audio/wav")
             stored_objects.append(normalized_key)
+            audio_cache.store(normalized_key, normalized)
 
         record = AudioFile(
             id=audio_file_id,

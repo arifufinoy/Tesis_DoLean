@@ -33,3 +33,25 @@ def root_ready():
         return JSONResponse(status_code=code, content=payload.model_dump(mode="json"))
     return payload
 
+
+
+@app.on_event("startup")
+def warm_up_pitch_analyzer() -> None:
+    """Precarga scipy/numpy y la FFT del analizador YIN en segundo plano.
+
+    Sin esto, el primer análisis tras un reinicio paga ~4 s de importaciones en el plan gratuito.
+    """
+    if settings.dsp_algorithm.lower() == "pyin":
+        return
+
+    def warm() -> None:
+        import numpy as np
+
+        from app.dsp.yin import ANALYSIS_SAMPLE_RATE, _resample, yin_pitch
+
+        tone = np.sin(2 * np.pi * 220 * np.arange(44_100) / 44_100).astype(np.float32)
+        yin_pitch(_resample(tone, 44_100, ANALYSIS_SAMPLE_RATE), ANALYSIS_SAMPLE_RATE, fmin=65.4064, fmax=2093.0)
+
+    import threading
+
+    threading.Thread(target=warm, name="warm-up-yin", daemon=True).start()

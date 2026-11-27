@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.db.session import SessionLocal
+from app.services import audio_cache
 from app.dsp.pitch import analyze_pitch
 from app.models import Analysis, NoteSegment, ProcessingJob, ProcessingStatus
 from app.storage.minio_storage import StorageError, download_file
@@ -17,13 +18,13 @@ from app.tasks.celery_app import celery_app, peak_memory_mb
 logger = logging.getLogger(__name__)
 
 
-def _analyze_file(source: Path):
+def _analyze_file(source: Path, timings: dict[str, float] | None = None):
     """Elige el analizador según DSP_ALGORITHM (yin por defecto, pyin opcional)."""
     if settings.dsp_algorithm.lower() == "pyin":
         return analyze_pitch(source)
     from app.dsp.yin import analyze_pitch_yin
 
-    return analyze_pitch_yin(source)
+    return analyze_pitch_yin(source, timings=timings)
 
 
 @celery_app.task(bind=True, name="dolean.analysis.pitch")
@@ -50,10 +51,19 @@ def run_analysis(analysis_id: str, job_id: str) -> None:
         if not analysis.audio_file or not analysis.audio_file.normalized_storage_key:
             raise ValueError("El archivo no tiene una representación normalizada")
 
+        timings: dict[str, float] = {}
         with tempfile.TemporaryDirectory(prefix="dolean-analysis-") as directory:
-            source = Path(directory) / "normalized.wav"
-            download_file(analysis.audio_file.normalized_storage_key, source)
-            result = _analyze_file(source)
+            key = analysis.audio_file.normalized_storage_key
+            phase = time.perf_counter()
+            source = audio_cache.get(key)
+            if source is None:
+                source = Path(directory) / "normalized.wav"
+                download_file(key, source)
+                audio_cache.store(key, source)
+                timings["descarga"] = time.perf_counter() - phase
+            else:
+                timings["caché"] = time.perf_counter() - phase
+            result = _analyze_file(source, timings)
         logger.info(
             "Análisis %s (%s): %d notas en %.2f s, pico de memoria %.0f MB",
             analysis_id,
@@ -62,6 +72,7 @@ def run_analysis(analysis_id: str, job_id: str) -> None:
             time.perf_counter() - started,
             peak_memory_mb(),
         )
+        logger.info("Análisis %s fases: %s", analysis_id, ", ".join(f"{k} {v:.2f}s" for k, v in timings.items()))
 
         analysis.sample_rate = result.sample_rate
         analysis.duration_seconds = result.duration_seconds

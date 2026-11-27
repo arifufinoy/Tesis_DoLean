@@ -211,15 +211,30 @@ def analyze_pitch_yin(
     max_gap_frames: int = 2,
     fmin_hz: float = 65.4064,
     fmax_hz: float = 2093.0,
+    timings: dict[str, float] | None = None,
 ) -> PitchAnalysisResult:
+    import time
+
+    clock = time.perf_counter()
+
+    def mark(name: str) -> None:
+        nonlocal clock
+        if timings is not None:
+            now = time.perf_counter()
+            timings[name] = now - clock
+            clock = now
+
     signal, source_rate = _read_wav(audio_path)
+    mark("lectura")
     if signal.size == 0 or source_rate <= 0:
         raise ValueError("El archivo no contiene una señal de audio válida")
     duration_seconds = float(signal.size / source_rate)
     analysis_rate = min(ANALYSIS_SAMPLE_RATE, source_rate)
     analysis_signal = _resample(signal, source_rate, analysis_rate)
+    mark("remuestreo")
     fmax = min(fmax_hz, analysis_rate / 2 - 1)
     f0, voiced, confidence = yin_pitch(analysis_signal, analysis_rate, fmin=fmin_hz, fmax=fmax)
+    mark("yin")
     frame_count = len(f0)
     frame_times = np.arange(frame_count) * HOP_LENGTH / analysis_rate
     active = _activity_mask(analysis_signal, frame_count, FRAME_LENGTH, HOP_LENGTH, activity_top_db)
@@ -235,5 +250,7 @@ def analyze_pitch_yin(
         min_segment_seconds=min_segment_seconds,
         max_gap_frames=max_gap_frames,
     )
+    mark("segmentos")
     segments = _refine_segments(segments, signal, source_rate, fmin_hz, fmax_hz)
+    mark("refinado")
     return PitchAnalysisResult(sample_rate=source_rate, duration_seconds=duration_seconds, notes=segments)
