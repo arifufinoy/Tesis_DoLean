@@ -223,6 +223,11 @@ def _activity_mask(
     return active
 
 
+SPLIT_SEMITONES = 0.7  # salto mínimo respecto a la nota actual para considerar una nota nueva
+SPLIT_MIN_FRAMES = 3  # el salto debe durar ~70 ms (tramas de 23 ms) para no confundirlo con vibrato
+SPLIT_REFERENCE_FRAMES = 12  # mediana de las últimas ~280 ms como referencia de la nota actual
+
+
 def _build_segments(
     f0: np.ndarray,
     voiced_flag: np.ndarray,
@@ -247,40 +252,46 @@ def _build_segments(
     if not np.any(valid):
         return ()
 
-    rounded_midi = np.full(f0.shape, -1, dtype=int)
-    rounded_midi[valid] = np.rint(69.0 + 12.0 * np.log2(f0[valid] / 440.0)).astype(int)
-    groups: list[tuple[list[int], list[int]]] = []
-    current_indices: list[int] = []
-    current_values: list[int] = []
+    # Segmentación con histéresis: una nota nueva empieza solo cuando el tono se aleja de la
+    # mediana reciente de la nota actual más de SPLIT_SEMITONES durante al menos
+    # SPLIT_MIN_FRAMES tramas seguidas. Así el vibrato (que cruza el límite de redondeo del
+    # semitono varias veces por segundo) no parte la nota ni sesga su afinación hacia un lado.
+    midi = np.full(f0.shape, np.nan)
+    midi[valid] = 69.0 + 12.0 * np.log2(f0[valid] / 440.0)
+    groups: list[list[int]] = []
+    current: list[int] = []
+    pending: list[int] = []
     last_valid = -1
 
-    def close_group() -> None:
-        nonlocal current_indices, current_values
-        if current_indices:
-            groups.append((current_indices, current_values))
-        current_indices = []
-        current_values = []
+    def reference() -> float:
+        return float(np.median(midi[current[-SPLIT_REFERENCE_FRAMES:]]))
 
-    for frame_index, is_valid in enumerate(valid):
-        if not is_valid:
-            continue
-        midi_value = int(rounded_midi[frame_index])
+    for frame_index in np.flatnonzero(valid):
+        frame_index = int(frame_index)
         gap = frame_index - last_valid - 1
-        if not current_indices:
-            current_indices = [frame_index]
-            current_values = [midi_value]
-        elif midi_value == current_values[-1] and gap <= max_gap_frames:
-            current_indices.append(frame_index)
-            current_values.append(midi_value)
-        else:
-            close_group()
-            current_indices = [frame_index]
-            current_values = [midi_value]
         last_valid = frame_index
-    close_group()
+        if not current or gap > max_gap_frames:
+            if current:
+                groups.append(current + pending)
+            current, pending = [frame_index], []
+            continue
+        if abs(midi[frame_index] - reference()) <= SPLIT_SEMITONES:
+            current.extend(pending)
+            current.append(frame_index)
+            pending = []
+            continue
+        if pending and abs(midi[frame_index] - float(np.median(midi[pending]))) > SPLIT_SEMITONES:
+            current.extend(pending)  # salto errático: no es una nota nueva estable
+            pending = []
+        pending.append(frame_index)
+        if len(pending) >= SPLIT_MIN_FRAMES:
+            groups.append(current)
+            current, pending = pending, []
+    if current or pending:
+        groups.append(current + pending)
 
     segments: list[PitchSegment] = []
-    for indices, _ in groups:
+    for indices in groups:
         start_time = float(frame_times[indices[0]])
         end_time = float(min(duration_seconds, frame_times[indices[-1]] + hop_seconds))
         if end_time - start_time < min_segment_seconds:

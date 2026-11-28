@@ -176,7 +176,7 @@ def _refine_frequency(
     """Refina la frecuencia de una nota con YIN sobre el audio original (44,1 kHz).
 
     La detección a 11 kHz es rápida pero imprecisa por encima de ~1 kHz (periodos de pocas
-    muestras). Aquí se analizan hasta tres ventanas en la parte central de la nota a la tasa
+    muestras). Aquí se analizan varias ventanas (cada ~25 ms) en la parte central de la nota a la tasa
     original; se busca el primer valle de la CMNDF entre fmax y 1,1 × el periodo aproximado
     (corrige también errores de octava) y se devuelve la mediana de las estimaciones.
     """
@@ -191,7 +191,11 @@ def _refine_frequency(
         first = last = max(0, min(center - length // 2, len(signal) - length))
     if first < 0 or first + length > len(signal):
         return None
-    starts = np.unique(np.linspace(first, last, 3).astype(int))
+    # Ventanas cada ~25 ms en la parte central de la nota (entre 3 y 16): con vibrato, la
+    # mediana de muchas muestras del ciclo da el centro de la nota; con 3 ventanas el resultado
+    # dependía de en qué fase del vibrato caían.
+    count = int(np.clip((last - first) / (0.025 * sample_rate) + 1, 3, 16))
+    starts = np.unique(np.linspace(first, last, count).astype(int))
     frames = np.stack([signal[s : s + length] for s in starts], axis=1).astype(np.float32)
     padded = np.zeros((length + win, frames.shape[1]), dtype=np.float32)
     padded[:length] = frames
