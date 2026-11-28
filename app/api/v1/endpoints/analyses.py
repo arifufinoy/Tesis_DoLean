@@ -178,6 +178,9 @@ def get_job(
     )
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trabajo no encontrado")
-    if job.status in (ProcessingStatus.PENDING, ProcessingStatus.PROCESSING):
-        wake_worker()  # Mantiene despierto al worker gratuito mientras se consulta el trabajo.
+    runs_on_worker = job.job_type == "pitch_correction" or settings.dsp_algorithm.lower() == "pyin"
+    if runs_on_worker and job.status in (ProcessingStatus.PENDING, ProcessingStatus.PROCESSING):
+        # Mantiene despierto al worker gratuito mientras se consulta el trabajo. Los análisis YIN
+        # corren en la API: despertar al worker solo gastaría horas gratuitas de instancia.
+        wake_worker()
     return job
