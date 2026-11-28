@@ -11,7 +11,10 @@ logger = logging.getLogger(__name__)
 
 async def http_exception_handler(_: Request, exc: HTTPException) -> JSONResponse:
     detail = exc.detail if isinstance(exc.detail, str) else "La solicitud no pudo procesarse."
-    return JSONResponse(status_code=exc.status_code, headers=exc.headers, content={"error": {"code": f"http_{exc.status_code}", "message": detail}})
+    # Los endpoints pueden indicar un código de error propio (p. ej. "email_not_verified") con la
+    # cabecera X-Error-Code; se refleja también en el cuerpo para que los clientes no dependan del texto.
+    code = (exc.headers or {}).get("X-Error-Code") or f"http_{exc.status_code}"
+    return JSONResponse(status_code=exc.status_code, headers=exc.headers, content={"error": {"code": code, "message": detail}})
 
 
 async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:

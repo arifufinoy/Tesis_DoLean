@@ -13,7 +13,7 @@ from app.core.logging import configure_logging
 configure_logging(settings.log_level)
 
 app = FastAPI(title=settings.app_name, version=settings.app_version, description="API base para análisis y corrección de afinación de audio monofónico.", docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json")
-app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Error-Code", "Retry-After"])
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(SQLAlchemyError, database_exception_handler)

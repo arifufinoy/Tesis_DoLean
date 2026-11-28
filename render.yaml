@@ -72,8 +72,14 @@ services:
         sync: false
       - key: SMTP_FROM_EMAIL
         sync: false
+      - key: SMTP_FROM_NAME
+        value: DoLean
       - key: PASSWORD_RESET_URL
         sync: false
+      - key: EMAIL_VERIFICATION_URL
+        sync: false
+      - key: EMAIL_VERIFICATION_REQUIRED
+        value: "true"
       - key: WORKER_WAKE_URL
         value: https://dolean-worker.onrender.com/
 

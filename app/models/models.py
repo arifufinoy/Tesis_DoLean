@@ -18,6 +18,11 @@ class UserRole(str, enum.Enum):
     ADMIN = "admin"
 
 
+class AuthCodePurpose(str, enum.Enum):
+    EMAIL_VERIFICATION = "email_verification"
+    PASSWORD_RESET = "password_reset"
+
+
 class ProcessingStatus(str, enum.Enum):
     PENDING = "pending"
     PROCESSING = "processing"
@@ -42,9 +47,12 @@ class User(TimestampMixin, Base):
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[UserRole] = mapped_column(Enum(UserRole, name="user_role", values_callable=enum_values), default=UserRole.USER, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     profile: Mapped["Profile | None"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
     projects: Mapped[list["Project"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
-    recovery_tokens: Mapped[list["RecoveryToken"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    auth_codes: Mapped[list["AuthCode"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     refresh_sessions: Mapped[list["RefreshSession"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
@@ -156,16 +164,29 @@ class ProcessedVersion(Base):
     correction_request: Mapped[CorrectionRequest | None] = relationship(back_populates="version")
 
 
-class RecoveryToken(Base):
-    __tablename__ = "recovery_tokens"
-    __table_args__ = (Index("ix_recovery_tokens_user_id", "user_id"), UniqueConstraint("token_hash"))
+class AuthCode(Base):
+    """Código de un solo uso enviado por correo (verificación de correo o recuperación).
+
+    Cada registro guarda dos credenciales equivalentes: un código de 6 dígitos para escribir
+    en la app (`code_hash`, HMAC) y un token largo para el enlace del correo (`link_token_hash`).
+    Solo se guardan hashes. `attempts` cuenta los códigos erróneos para limitar la fuerza bruta.
+    """
+
+    __tablename__ = "auth_codes"
+    __table_args__ = (
+        Index("ix_auth_codes_user_purpose", "user_id", "purpose"),
+        UniqueConstraint("link_token_hash", name="uq_auth_codes_link_token_hash"),
+    )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    token_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    purpose: Mapped[AuthCodePurpose] = mapped_column(Enum(AuthCodePurpose, name="auth_code_purpose", values_callable=enum_values), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    link_token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    user: Mapped[User] = relationship(back_populates="recovery_tokens")
+    user: Mapped[User] = relationship(back_populates="auth_codes")
 
 
 class RefreshSession(Base):

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,7 @@ from app.core.security import hash_password, verify_password
 from app.db.session import get_db
 from app.models import Profile, RefreshSession, User
 from app.schemas.auth import ChangePasswordRequest, ProfileResponse, ProfileUpdateRequest
+from app.services.email import send_password_changed_email
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -26,6 +27,7 @@ def profile_response(user: User) -> ProfileResponse:
         email=user.email,
         role=user.role.value,
         is_active=user.is_active,
+        email_verified=user.email_verified_at is not None,
         display_name=user.profile.display_name,
         bio=user.profile.bio,
         created_at=user.profile.created_at,
@@ -60,6 +62,7 @@ def update_my_profile(
 @router.put("/me/password", response_model=None, status_code=status.HTTP_204_NO_CONTENT, summary="Cambiar contraseña")
 def change_my_password(
     payload: ChangePasswordRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
@@ -70,3 +73,4 @@ def change_my_password(
     for session in db.scalars(select(RefreshSession).where(RefreshSession.user_id == current_user.id, RefreshSession.revoked_at.is_(None))):
         session.revoked_at = now
     db.commit()
+    background_tasks.add_task(send_password_changed_email, current_user.email)

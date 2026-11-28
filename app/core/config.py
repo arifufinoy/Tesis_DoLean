@@ -35,7 +35,19 @@ class Settings(BaseSettings):
     smtp_starttls: bool = False
     smtp_use_ssl: bool = False
     smtp_from_email: str = "no-reply@dolean.local"
+    smtp_from_name: str = "DoLean"
     password_reset_url: str = "http://localhost:3000/reset-password"
+    # Verificación de correo. Con EMAIL_VERIFICATION_REQUIRED=false las cuentas nuevas pueden
+    # iniciar sesión sin verificar (útil mientras los clientes implementan la pantalla).
+    email_verification_required: bool = True
+    email_verification_expire_minutes: int = 30
+    email_verification_url: str = "http://localhost:3000/verify-email"
+    # Códigos de un solo uso: intentos fallidos permitidos y espera mínima entre reenvíos.
+    auth_code_max_attempts: int = 5
+    auth_code_resend_cooldown_seconds: int = 60
+    # Bloqueo temporal de la cuenta tras varios inicios de sesión fallidos seguidos.
+    login_max_failed_attempts: int = 5
+    login_lockout_minutes: int = 15
     audio_max_size_bytes: int = 50 * 1024 * 1024
     audio_max_duration_seconds: int = 180
     audio_normalized_sample_rate: int = 44100
