@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     worker_wake_url: str | None = None
     # "yin": YIN numpy en la propia API (segundos). "pyin": pYIN con librosa en el worker Celery.
     dsp_algorithm: str = "yin"
+    # "psola": corrección natural (timbre y vibrato conservados) en la propia API, en segundos.
+    # "librosa": método anterior (vocoder de fase) en el worker Celery.
+    correction_algorithm: str = "psola"
     cors_origins: str = Field(default="http://localhost:3000,http://localhost:5173")
     jwt_secret_key: str = "change-me-local-jwt-secret-at-least-32-characters"
     jwt_algorithm: str = "HS256"

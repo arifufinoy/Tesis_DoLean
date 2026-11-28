@@ -1,10 +1,13 @@
 import logging
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
+from app.core.config import settings
 from app.db.session import SessionLocal
 from app.models import CorrectionRequest, ProcessedVersion, ProcessingJob, ProcessingStatus
+from app.services import audio_cache
 from app.services.correction import correct_segments
 from app.storage.minio_storage import download_file, put_file
 from app.tasks.celery_app import celery_app, peak_memory_mb
@@ -15,6 +18,12 @@ logger = logging.getLogger(__name__)
 @celery_app.task(bind=True, name="dolean.correction.pitch")
 def correct_audio_task(self, correction_id: str, job_id: str) -> None:
     del self
+    run_correction(correction_id, job_id)
+
+
+def run_correction(correction_id: str, job_id: str) -> None:
+    """Ejecuta y persiste una corrección. Se usa en la API (psola) o desde Celery (librosa)."""
+    started = time.perf_counter()
     db = SessionLocal()
     correction_uuid = uuid.UUID(correction_id)
     job_uuid = uuid.UUID(job_id)
@@ -29,12 +38,23 @@ def correct_audio_task(self, correction_id: str, job_id: str) -> None:
         source_audio = correction.analysis.audio_file
         if source_audio is None or not source_audio.normalized_storage_key:
             raise ValueError("El archivo no tiene una representación normalizada")
+        parameters = correction.parameters
         with tempfile.TemporaryDirectory(prefix="dolean-correction-") as directory:
-            source = Path(directory) / "source.wav"
+            key = source_audio.normalized_storage_key
+            source = audio_cache.get(key)
+            if source is None:
+                source = Path(directory) / "source.wav"
+                download_file(key, source)
+                audio_cache.store(key, source)
             output = Path(directory) / "corrected.wav"
-            download_file(source_audio.normalized_storage_key, source)
-            correct_segments(source, output, correction.parameters["edits"])
-            logger.info("Corrección %s: pico de memoria del worker %.0f MB", correction_id, peak_memory_mb())
+            correct_segments(
+                source,
+                output,
+                parameters["edits"],
+                strength=float(parameters.get("strength", 1.0)),
+                transition_ms=float(parameters.get("transition_ms", 60)),
+                algorithm=parameters.get("algorithm"),
+            )
             storage_key = f"projects/{source_audio.project_id}/versions/{uuid.uuid4()}.wav"
             put_file(output, storage_key, "audio/wav")
             version = ProcessedVersion(
@@ -49,6 +69,14 @@ def correct_audio_task(self, correction_id: str, job_id: str) -> None:
         job.status = ProcessingStatus.COMPLETED
         job.error_message = None
         db.commit()
+        logger.info(
+            "Corrección %s (%s): %d notas en %.2f s, pico de memoria %.0f MB",
+            correction_id,
+            parameters.get("algorithm", settings.correction_algorithm),
+            len(parameters["edits"]),
+            time.perf_counter() - started,
+            peak_memory_mb(),
+        )
     except Exception:
         db.rollback()
         logger.exception("Audio correction failed", extra={"correction_id": correction_id, "job_id": job_id})

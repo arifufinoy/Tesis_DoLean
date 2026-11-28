@@ -15,6 +15,18 @@ class CorrectionRequestCreate(BaseModel):
     analysis_id: UUID
     edits: list[CorrectionEdit] = Field(min_length=1, max_length=64)
     output_format: str = Field(default="wav", pattern="^wav$")
+    strength: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=1.0,
+        description="Intensidad de la corrección: 1 lleva cada nota al objetivo, 0.5 corrige la mitad de la desviación.",
+    )
+    transition_ms: int = Field(
+        default=60,
+        ge=0,
+        le=300,
+        description="Duración de la transición suave al entrar, salir y pasar entre notas corregidas (ms).",
+    )
 
 
 class CorrectionStartResponse(BaseModel):

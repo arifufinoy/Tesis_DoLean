@@ -3,7 +3,9 @@ from uuid import UUID
 
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.services.scoring import score_label
 
 
 class AudioFileResponse(BaseModel):
@@ -61,9 +63,19 @@ class AnalysisResponse(BaseModel):
     sample_rate: int | None
     duration_seconds: float | None
     error_message: str | None
+    tuning_score: float | None = Field(default=None, description="Puntuación de afinación 0-100 ponderada por duración")
+    score_label: str | None = Field(default=None, description="Excelente, Muy bien, Bien, Regular o Por mejorar")
+    mean_abs_cents: float | None = Field(default=None, description="Desviación media absoluta en cents")
+    in_tune_ratio: float | None = Field(default=None, description="Fracción del tiempo con |desviación| <= 20 cents")
+    scored_notes: int | None = None
     notes: list[NoteSegmentResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def fill_label(self) -> "AnalysisResponse":
+        self.score_label = score_label(self.tuning_score)
+        return self
 
 
 class AnalysisStartResponse(BaseModel):
