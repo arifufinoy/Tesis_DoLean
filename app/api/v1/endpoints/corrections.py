@@ -10,6 +10,7 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models import Analysis, AudioFile, CorrectionRequest, ProcessedVersion, ProcessingJob, ProcessingStatus, Project, User
 from app.schemas.corrections import CorrectionRequestCreate, CorrectionStartResponse, ProcessedVersionResponse
+from app.core.config import settings
 from app.services.worker_wake import wake_worker
 from app.tasks.correction import correct_audio_task
 from app.storage.minio_storage import stream_file
@@ -56,7 +57,13 @@ def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate
     wake_worker(min_interval_seconds=0)
     job.celery_task_id = task.id
     db.commit()
-    return CorrectionStartResponse(correction_request_id=correction.id, job_id=job.id, status=correction.status, status_url=f"/api/v1/jobs/{job.id}")
+    return CorrectionStartResponse(
+        correction_request_id=correction.id,
+        job_id=job.id,
+        status=correction.status,
+        status_url=f"/api/v1/jobs/{job.id}",
+        worker_wake_url=settings.worker_wake_url,
+    )
 
 
 @router.get("/audio-files/{audio_file_id}/versions", response_model=list[ProcessedVersionResponse], summary="Listar versiones corregidas")

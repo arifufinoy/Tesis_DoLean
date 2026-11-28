@@ -22,6 +22,10 @@ class CorrectionStartResponse(BaseModel):
     job_id: UUID
     status: ProcessingStatus
     status_url: str
+    # URL pública del worker (plan gratuito de Render). Render no despierta un servicio dormido
+    # con peticiones que salen de otro servicio de Render, así que el cliente (navegador o app)
+    # debe hacerle un GET mientras el trabajo siga pendiente. None si no aplica.
+    worker_wake_url: str | None = None
 
 
 class ProcessedVersionResponse(BaseModel):
