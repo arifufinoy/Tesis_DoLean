@@ -64,15 +64,19 @@ Mientras no verifique, `POST /login` responde **403** `email_not_verified` (si
 | `AUTH_CODE_RESEND_COOLDOWN_SECONDS` | `60` | Espera mínima entre envíos. |
 | `LOGIN_MAX_FAILED_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Bloqueo temporal por fuerza bruta. |
 
-### Correo en producción (Gmail)
+### Correo en producción (Brevo)
 
-1. En la cuenta de Google: activar la verificación en 2 pasos y crear una **contraseña de aplicación**
-   (myaccount.google.com → Seguridad → Contraseñas de aplicaciones).
-2. En Render (`dolean-api` → Environment):
-   `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_STARTTLS=true`, `SMTP_USE_SSL=false`,
-   `SMTP_USERNAME=<cuenta>@gmail.com`, `SMTP_PASSWORD=<contraseña de aplicación>`,
-   `SMTP_FROM_EMAIL=<cuenta>@gmail.com`, `SMTP_FROM_NAME=DoLean`.
-   Límite de Gmail: ~500 correos al día.
+Render (plan gratuito) **bloquea los puertos SMTP salientes** (25, 465, 587): conectar a
+`smtp.gmail.com` falla con `Network is unreachable`. Por eso en producción los correos salen por la
+**API HTTPS de Brevo** (gratis, 300 correos/día, sin tarjeta):
+
+1. Crear cuenta en brevo.com, verificar el remitente (Senders → la cuenta de Gmail del proyecto) y
+   crear una API key (SMTP & API → API Keys).
+2. En Render (`dolean-api` → Environment): `BREVO_API_KEY=<api key>`,
+   `SMTP_FROM_EMAIL=<remitente verificado>`, `SMTP_FROM_NAME=DoLean`.
+
+Con `BREVO_API_KEY` definida se ignora la configuración SMTP. En local, sin esa variable, se usa
+SMTP (Mailpit en `http://localhost:8025`).
 
 ## Almacenamiento
 

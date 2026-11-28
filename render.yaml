@@ -74,6 +74,8 @@ services:
         sync: false
       - key: SMTP_FROM_NAME
         value: DoLean
+      - key: BREVO_API_KEY
+        sync: false
       - key: PASSWORD_RESET_URL
         sync: false
       - key: EMAIL_VERIFICATION_URL

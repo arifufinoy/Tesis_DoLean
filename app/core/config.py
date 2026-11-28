@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     smtp_use_ssl: bool = False
     smtp_from_email: str = "no-reply@dolean.local"
     smtp_from_name: str = "DoLean"
+    # Si está definida, los correos se envían por la API HTTPS de Brevo en lugar de SMTP.
+    brevo_api_key: str | None = None
     password_reset_url: str = "http://localhost:3000/reset-password"
     # Verificación de correo. Con EMAIL_VERIFICATION_REQUIRED=false las cuentas nuevas pueden
     # iniciar sesión sin verificar (útil mientras los clientes implementan la pantalla).

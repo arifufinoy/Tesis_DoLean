@@ -67,8 +67,10 @@ def build_message(recipient: str, subject: str, text: str, html_body: str) -> Em
     return message
 
 
-def deliver(message: EmailMessage) -> None:
-    """Envía el mensaje por SMTP. Lanza OSError/SMTPException si falla."""
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def _deliver_smtp(message: EmailMessage) -> None:
     if not settings.smtp_enabled:
         raise OSError("SMTP no está configurado")
     smtp_class = smtplib.SMTP_SSL if settings.smtp_use_ssl else smtplib.SMTP
@@ -78,6 +80,42 @@ def deliver(message: EmailMessage) -> None:
         if settings.smtp_username:
             smtp.login(settings.smtp_username, settings.smtp_password or "")
         smtp.send_message(message)
+
+
+def brevo_payload(message: EmailMessage) -> dict:
+    """Traduce el EmailMessage (texto + HTML) al formato de la API transaccional de Brevo."""
+    return {
+        "sender": {"name": settings.smtp_from_name, "email": settings.smtp_from_email},
+        "to": [{"email": message["To"]}],
+        "subject": str(message["Subject"]),
+        "textContent": message.get_body(preferencelist=("plain",)).get_content(),
+        "htmlContent": message.get_body(preferencelist=("html",)).get_content(),
+    }
+
+
+def _deliver_brevo(message: EmailMessage) -> None:
+    import httpx
+
+    try:
+        response = httpx.post(
+            BREVO_API_URL,
+            json=brevo_payload(message),
+            headers={"api-key": settings.brevo_api_key or "", "accept": "application/json"},
+            timeout=15,
+        )
+    except httpx.HTTPError as exc:
+        raise OSError(f"Brevo no respondió: {exc}") from exc
+    if response.status_code >= 400:
+        raise OSError(f"Brevo rechazó el correo ({response.status_code}): {response.text[:300]}")
+
+
+def deliver(message: EmailMessage) -> None:
+    """Envía el mensaje. Usa la API HTTPS de Brevo si hay BREVO_API_KEY (Render gratuito bloquea
+    los puertos SMTP salientes) y SMTP en otro caso (Mailpit en local). Lanza OSError si falla."""
+    if settings.brevo_api_key:
+        _deliver_brevo(message)
+    else:
+        _deliver_smtp(message)
 
 
 def _safe_deliver(message: EmailMessage, kind: str) -> bool:
