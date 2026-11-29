@@ -47,3 +47,37 @@ Los análisis anteriores se puntuaron con la migración `0006_tuning_score`.
 * `trend`: promedio de las 3 últimas grabaciones frente a las 3 anteriores; ±3 puntos = `estable`.
   Con menos de 2 grabaciones: `sin_datos`.
 * `weekly`: semanas que empiezan en lunes (UTC).
+
+## Tonalidad y corrección a la escala
+
+Cada análisis guarda la tonalidad detectada (Krumhansl–Schmuckler sobre la duración cantada de
+cada clase de altura): `key_tonic` (C…B), `key_mode` (`major`/`minor`), `key_label`
+(p. ej. "Re mayor") y `key_confidence` (correlación −1…1). Migración `0007_analysis_key`.
+
+`GET /api/v1/analyses/{id}/key?scale=detected|chromatic|custom&tonic=&mode=` devuelve la
+tonalidad detectada, 3 alternativas, el histograma de clases de altura y, para cada nota, la
+**nota objetivo sugerida** (`target_midi`, `target_note`, `shift_cents`, `in_scale`).
+
+Corrección automática: en `POST /audio-files/{id}/corrections` se puede enviar `auto` en lugar
+de `edits`:
+
+```json
+{"analysis_id": "…", "auto": {"scale": "detected", "min_shift_cents": 10}, "strength": 1, "transition_ms": 60}
+```
+
+* `scale`: `detected` (escala detectada), `chromatic` (semitono más cercano) o `custom` con
+  `tonic` ("C", "Db", "Re"…) y `mode`.
+* Las notas a menos de `min_shift_cents` del objetivo no se tocan. Si no queda ninguna:
+  422 `nothing_to_correct`.
+
+# Mantenimiento y almacenamiento
+
+* `GET /api/v1/users/me/storage` → `{used_bytes, quota_bytes, available_bytes, percent, audio_files, versions}`.
+  Cuenta originales, WAV normalizados y versiones corregidas. Cuota: `USER_STORAGE_QUOTA_BYTES`
+  (300 MB). Al superarla, la carga responde **413** `storage_quota_exceeded`.
+* Limpieza automática (`app/services/maintenance.py`), cada `MAINTENANCE_INTERVAL_HOURS` (6 h) en
+  producción: códigos de correo caducados, sesiones vencidas, cuentas sin verificar de más de
+  `UNVERIFIED_ACCOUNT_DAYS` (7) días sin proyectos, trabajos atascados más de `STALE_JOB_MINUTES`
+  (60) y objetos del bucket sin registro con más de `ORPHAN_OBJECT_GRACE_HOURS` (24) horas.
+* `POST /api/v1/admin/maintenance/cleanup?include_storage=true` (rol admin) la ejecuta al momento y
+  devuelve el informe (conteos y errores).

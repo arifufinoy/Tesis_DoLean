@@ -15,6 +15,7 @@ from app.db.session import get_db
 from app.models import AudioFile, Project, User
 from app.schemas.audio import AudioFileListResponse, AudioFileResponse
 from app.services import analysis_precompute, audio_cache
+from app.services.storage_usage import exceeds_quota, normalized_wav_bytes
 from app.services.audio import AudioToolError, AudioValidationError, inspect_audio, normalize_audio, safe_filename
 from app.storage.minio_storage import StorageError, put_file, remove_file, stream_file
 
@@ -79,6 +80,17 @@ def upload_audio_file(
                 shutil.copyfileobj(upload.file, destination, length=1024 * 1024)
             source_size = source.stat().st_size
             metadata = inspect_audio(source, filename, upload.content_type)
+            incoming = source_size + normalized_wav_bytes(metadata.duration_seconds)
+            over_quota, usage = exceeds_quota(db, current_user.id, incoming)
+            if over_quota:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=(
+                        f"Superas tu espacio de almacenamiento ({usage.used_bytes // (1024 * 1024)} de "
+                        f"{usage.quota_bytes // (1024 * 1024)} MB usados). Elimina audios o versiones que no necesites."
+                    ),
+                    headers={"X-Error-Code": "storage_quota_exceeded"},
+                )
             normalize_audio(source, normalized)
             put_file(source, original_key, upload.content_type or "application/octet-stream")
             stored_objects.append(original_key)

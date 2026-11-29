@@ -55,3 +55,11 @@ def warm_up_pitch_analyzer() -> None:
     import threading
 
     threading.Thread(target=warm, name="warm-up-yin", daemon=True).start()
+
+
+@app.on_event("startup")
+def start_maintenance() -> None:
+    """Limpieza periódica en segundo plano (solo producción, salvo MAINTENANCE_ENABLED)."""
+    from app.services.maintenance import start_scheduler
+
+    start_scheduler()

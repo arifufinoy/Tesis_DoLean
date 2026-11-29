@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.db.session import SessionLocal
 from app.services import audio_cache
 from app.services.scoring import score_notes
+from app.dsp.key import estimate_key
 from app.dsp.pitch import analyze_pitch
 from app.models import Analysis, NoteSegment, ProcessingJob, ProcessingStatus
 from app.storage.minio_storage import StorageError, download_file
@@ -89,6 +90,10 @@ def run_analysis(analysis_id: str, job_id: str) -> None:
         analysis.mean_abs_cents = tuning.mean_abs_cents if tuning else None
         analysis.in_tune_ratio = tuning.in_tune_ratio if tuning else None
         analysis.scored_notes = tuning.scored_notes if tuning else 0
+        key = estimate_key(result.notes)
+        analysis.key_tonic = key.key.tonic_name if key else None
+        analysis.key_mode = key.key.mode if key else None
+        analysis.key_confidence = key.key.correlation if key else None
         for note in result.notes:
             db.add(
                 NoteSegment(

@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 
 from minio import Minio
@@ -82,3 +83,12 @@ def stream_file(object_name: str) -> Iterator[bytes]:
         if response is not None:
             response.close()
             response.release_conn()
+
+
+def list_objects(prefix: str = "") -> Iterator[tuple[str, datetime | None, int]]:
+    """Recorre todos los objetos del bucket: (nombre, fecha de modificación, tamaño)."""
+    try:
+        for item in get_client().list_objects(settings.minio_bucket, prefix=prefix or None, recursive=True):
+            yield item.object_name, item.last_modified, item.size or 0
+    except S3Error as exc:
+        raise StorageError("No se pudo listar el almacenamiento") from exc

@@ -1,7 +1,9 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.audio import ProcessingStatus
 
@@ -11,9 +13,22 @@ class CorrectionEdit(BaseModel):
     target_midi: float = Field(ge=0, le=127)
 
 
+class AutoCorrection(BaseModel):
+    """Corrección automática: el backend elige el objetivo de cada nota."""
+
+    scale: Literal["detected", "chromatic", "custom"] = Field(
+        default="detected",
+        description="detected: escala de la tonalidad detectada; chromatic: semitono más cercano; custom: tonic + mode",
+    )
+    tonic: str | None = Field(default=None, description="Con scale=custom: C, C#, Db, Do, Re…")
+    mode: Literal["major", "minor"] | None = None
+    min_shift_cents: float = Field(default=10, ge=0, le=100, description="No se tocan las notas que ya están a menos de estos cents")
+
+
 class CorrectionRequestCreate(BaseModel):
     analysis_id: UUID
-    edits: list[CorrectionEdit] = Field(min_length=1, max_length=64)
+    edits: list[CorrectionEdit] | None = Field(default=None, min_length=1, max_length=64)
+    auto: AutoCorrection | None = Field(default=None, description="Alternativa a edits: corrige todas las notas automáticamente")
     output_format: str = Field(default="wav", pattern="^wav$")
     strength: float = Field(
         default=1.0,
@@ -27,6 +42,12 @@ class CorrectionRequestCreate(BaseModel):
         le=300,
         description="Duración de la transición suave al entrar, salir y pasar entre notas corregidas (ms).",
     )
+
+    @model_validator(mode="after")
+    def edits_or_auto(self) -> "CorrectionRequestCreate":
+        if (self.edits is None) == (self.auto is None):
+            raise ValueError("Envía edits (manual) o auto (automática), pero no ambos")
+        return self
 
 
 class CorrectionStartResponse(BaseModel):

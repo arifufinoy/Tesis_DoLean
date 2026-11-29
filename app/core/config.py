@@ -53,6 +53,20 @@ class Settings(BaseSettings):
     # Bloqueo temporal de la cuenta tras varios inicios de sesión fallidos seguidos.
     login_max_failed_attempts: int = 5
     login_lockout_minutes: int = 15
+    # Espacio máximo por usuario (originales + WAV normalizados + versiones corregidas).
+    user_storage_quota_bytes: int = 300 * 1024 * 1024
+    # Mantenimiento automático (limpieza). Por defecto solo corre en producción.
+    maintenance_enabled: bool | None = None
+    maintenance_interval_hours: float = 6.0
+    unverified_account_days: int = 7
+    orphan_object_grace_hours: int = 24
+    stale_job_minutes: int = 60
+
+    @property
+    def maintenance_active(self) -> bool:
+        if self.maintenance_enabled is not None:
+            return self.maintenance_enabled
+        return self.environment.lower() == "production"
     audio_max_size_bytes: int = 50 * 1024 * 1024
     audio_max_duration_seconds: int = 180
     audio_normalized_sample_rate: int = 44100

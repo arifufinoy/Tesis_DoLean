@@ -11,6 +11,7 @@ from app.db.session import get_db
 from app.models import Analysis, AudioFile, CorrectionRequest, ProcessedVersion, ProcessingJob, ProcessingStatus, Project, User
 from app.schemas.corrections import CorrectionRequestCreate, CorrectionStartResponse, ProcessedVersionResponse
 from app.core.config import settings
+from app.services.key_suggestions import resolve_key, suggest_targets
 from app.services.worker_wake import wake_worker
 from app.tasks.correction import correct_audio_task, run_correction
 from app.storage.minio_storage import stream_file
@@ -34,17 +35,37 @@ def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate
     if analysis.status != ProcessingStatus.COMPLETED:
         raise HTTPException(status_code=409, detail="El análisis debe estar completado")
     notes = {note.id: note for note in analysis.notes}
+    applied_key = None
+    if payload.auto is not None:
+        # Corrección automática: objetivo de cada nota según la escala elegida.
+        try:
+            applied_key, _ = resolve_key(list(analysis.notes), payload.auto.scale, payload.auto.tonic, payload.auto.mode)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        requested = [
+            (suggestion.note.id, float(suggestion.target_midi))
+            for suggestion in suggest_targets(sorted(analysis.notes, key=lambda n: n.segment_index), applied_key)
+            if abs(suggestion.shift_cents) >= payload.auto.min_shift_cents
+        ]
+        if not requested:
+            raise HTTPException(
+                status_code=422,
+                detail="Todas las notas ya están afinadas respecto a la escala elegida",
+                headers={"X-Error-Code": "nothing_to_correct"},
+            )
+    else:
+        requested = [(edit.note_id, edit.target_midi) for edit in payload.edits]
     edits: list[dict] = []
     intervals: list[tuple[float, float]] = []
-    for edit in payload.edits:
-        note = notes.get(edit.note_id)
+    for note_id, target_midi in requested:
+        note = notes.get(note_id)
         if note is None or note.detected_midi is None:
             raise HTTPException(status_code=422, detail="Una nota no pertenece al análisis o no tiene tono detectable")
         interval = (note.start_time, note.end_time)
         if any(interval[0] < other[1] and other[0] < interval[1] for other in intervals):
             raise HTTPException(status_code=422, detail="Los segmentos de corrección no pueden superponerse")
         intervals.append(interval)
-        edits.append({"note_id": str(note.id), "start_time": note.start_time, "end_time": note.end_time, "n_steps": edit.target_midi - note.detected_midi, "target_midi": edit.target_midi})
+        edits.append({"note_id": str(note.id), "start_time": note.start_time, "end_time": note.end_time, "n_steps": target_midi - note.detected_midi, "target_midi": target_midi})
     algorithm = settings.correction_algorithm.lower()
     parameters = {
         "analysis_id": str(analysis.id),
@@ -53,6 +74,8 @@ def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate
         "strength": payload.strength,
         "transition_ms": payload.transition_ms,
         "algorithm": algorithm,
+        "mode": "auto" if payload.auto is not None else "manual",
+        "scale": (f"{applied_key.tonic_name} {applied_key.mode}" if applied_key else "chromatic") if payload.auto is not None else None,
     }
     correction = CorrectionRequest(analysis_id=analysis.id, parameters=parameters, status=ProcessingStatus.PENDING)
     db.add(correction)

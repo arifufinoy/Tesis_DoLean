@@ -8,7 +8,17 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models import Analysis, AudioFile, NoteSegment, ProcessingJob, ProcessingStatus, Project, User
-from app.schemas.audio import AnalysisNotesResponse, AnalysisResponse, AnalysisStartResponse, ProcessingJobResponse
+from app.schemas.audio import (
+    AnalysisKeyResponse,
+    AnalysisNotesResponse,
+    AnalysisResponse,
+    AnalysisStartResponse,
+    KeyInfo,
+    NoteTargetSuggestion,
+    PitchClassWeight,
+    ProcessingJobResponse,
+)
+from app.services.key_suggestions import resolve_key, suggest_targets
 from app.services.worker_wake import wake_worker
 from app.core.config import settings
 from app.tasks.analysis import analyze_audio_task, run_analysis
@@ -186,3 +196,65 @@ def get_job(
         # corren en la API: despertar al worker solo gastaría horas gratuitas de instancia.
         wake_worker()
     return job
+
+
+def key_info(key) -> KeyInfo:
+    from app.dsp.key import NOTE_NAMES
+
+    return KeyInfo(
+        tonic=key.tonic_name,
+        mode=key.mode,
+        label=key.label,
+        confidence=key.correlation,
+        scale=[NOTE_NAMES[pc] for pc in key.pitch_classes],
+    )
+
+
+@router.get("/analyses/{analysis_id}/key", response_model=AnalysisKeyResponse, summary="Tonalidad y notas objetivo sugeridas")
+def get_analysis_key(
+    analysis_id: uuid.UUID,
+    scale: str = Query(default="detected", pattern="^(detected|chromatic|custom)$", description="Escala para las sugerencias"),
+    tonic: str | None = Query(default=None, description="Con scale=custom: C, C#, Db, Do, Re…"),
+    mode: str | None = Query(default=None, pattern="^(major|minor)$", description="Con scale=custom"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AnalysisKeyResponse:
+    """Detecta la tonalidad (Krumhansl–Schmuckler) y sugiere la nota objetivo de cada nota.
+
+    Con ``scale=detected`` cada nota va a la nota de la escala detectada más cercana; con
+    ``chromatic`` al semitono más cercano; con ``custom`` a la escala indicada en tonic/mode.
+    """
+    from app.dsp.key import NOTE_NAMES
+
+    analysis = owned_analysis(analysis_id, current_user.id, db)
+    if analysis.status != ProcessingStatus.COMPLETED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="El análisis aún no está completado")
+    notes = sorted(analysis.notes, key=lambda note: note.segment_index)
+    try:
+        used, estimate = resolve_key(notes, scale, tonic, mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return AnalysisKeyResponse(
+        analysis_id=analysis.id,
+        detected=key_info(estimate.key) if estimate else None,
+        used=key_info(used) if used else None,
+        margin=round(estimate.margin, 4) if estimate else None,
+        alternatives=[key_info(key) for key in estimate.alternatives] if estimate else [],
+        histogram=[PitchClassWeight(pitch_class=NOTE_NAMES[i], weight=w) for i, w in enumerate(estimate.histogram)] if estimate else [],
+        suggestions=[
+            NoteTargetSuggestion(
+                note_id=s.note.id,
+                segment_index=s.note.segment_index,
+                start_time=s.note.start_time,
+                end_time=s.note.end_time,
+                detected_midi=s.note.detected_midi,
+                note_name=s.note.note_name,
+                deviation_cents=s.note.deviation_cents,
+                target_midi=s.target_midi,
+                target_note=s.target_note,
+                shift_cents=s.shift_cents,
+                in_scale=s.in_scale,
+            )
+            for s in suggest_targets(notes, used)
+        ],
+    )
