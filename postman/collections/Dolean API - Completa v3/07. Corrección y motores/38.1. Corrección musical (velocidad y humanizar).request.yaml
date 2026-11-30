@@ -1,0 +1,30 @@
+$kind: http-request
+description: "NUEVO. `retune_speed_ms` (0–1000): con qué rapidez la altura se lleva al objetivo dentro de la nota; vacío = desplazamiento constante. 0–30 ms aplana la nota (estilo Auto-Tune); 100–300 ms corrige la deriva y conserva el vibrato. `humanize` (0–1): corrige menos los desvíos pequeños. Las notas seguidas con el mismo objetivo se unen siempre."
+url: "{{api_url}}/audio-files/{{audio_file_id}}/corrections"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "analysis_id": "{{analysis_id}}",
+      "auto": {
+        "scale": "detected",
+        "min_shift_cents": 5
+      },
+      "output_format": "wav",
+      "retune_speed_ms": 150,
+      "humanize": 0.3
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 202", () => pm.response.to.have.status(202));
+      pm.collectionVariables.set("correction_job_id", pm.response.json().job_id);
+    language: text/javascript
+order: 9000

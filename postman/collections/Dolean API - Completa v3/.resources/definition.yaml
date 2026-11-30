@@ -2,7 +2,7 @@ $kind: collection
 description: |-
   Colección completa del backend DoLean (estado de noviembre de 2026).
 
-  Cubre los 40 endpoints: sistema, registro con verificación por correo, sesión, perfil,
+  Cubre los 40 endpoints con 65 solicitudes: sistema, registro con verificación por correo, sesión, perfil,
   almacenamiento, proyectos, audios, análisis (puntuación, tonalidad, notas), corrección
   (manual, automática por escala y los motores psola / praat / world), versiones, progreso,
   administración, recuperación de contraseña y errores esperados.
@@ -22,7 +22,7 @@ description: |-
   recuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,
   tonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores
   de síntesis (GET /corrections/engines y campo `engine`; Praat es el predeterminado y PSOLA
-  el respaldo), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.
+  el respaldo), corrección musical (`retune_speed_ms`, `humanize`), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.
 variables:
   base_url: "https://dolean-api.onrender.com"
   api_url: "{{base_url}}/api/v1"

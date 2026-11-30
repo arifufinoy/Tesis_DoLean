@@ -170,3 +170,45 @@ def test_soft_limiter_only_touches_peaks():
     y = psola._soft_limit(x)
     assert np.array_equal(y[:2], x[:2])
     assert np.all(np.abs(y) < 1.0) and y[2] < 0.97 and y[3] < 0 and y[4] > y[2]
+
+
+# --- Corrección musical: unir notas, velocidad de corrección y humanizar ---------------------------
+
+
+def test_contiguous_notes_with_same_target_are_merged():
+    edits = [psola.PitchEdit(0.0, 0.5, 0.2, 60.0), psola.PitchEdit(0.5, 1.5, 0.5, 60.0), psola.PitchEdit(1.5, 2.0, -0.3, 62.0)]
+    groups = psola.merge_contiguous(edits)
+    assert len(groups) == 2
+    assert groups[0].end_time == 1.5 and groups[0].n_steps == pytest.approx((0.2 * 0.5 + 0.5 * 1.0) / 1.5)
+    curve = psola.semitone_curve(edits, 2.5, 1.0, 0)
+    assert np.all(curve[0:1500] == curve[0])  # un solo desplazamiento en la nota sostenida
+    # Sin objetivo conocido (contrato anterior) no se une nada y la curva es la de siempre.
+    legacy = [psola.PitchEdit(0.0, 0.5, 0.2), psola.PitchEdit(0.5, 1.5, 0.5)]
+    assert len(psola.merge_contiguous(legacy)) == 2
+
+
+def test_humanize_corrects_small_deviations_less():
+    assert psola.humanize_weight(10.0, 0.0) == 1.0
+    small, large = psola.humanize_weight(10.0, 1.0), psola.humanize_weight(60.0, 1.0)
+    assert small < 0.15 and large > 0.85
+    assert psola.humanize_weight(10.0, 0.5) > small
+
+
+def test_retune_speed_follows_drift_and_fast_retune_flattens_vibrato():
+    times = np.arange(2001) / 1000
+    vibrato = 0.25 * np.sin(2 * np.pi * 5.5 * times)
+    drift = np.linspace(0.0, -0.4, 2001)  # la nota se va calando
+    f0_midi = 60.0 + vibrato + drift - 0.2
+    edits = [psola.PitchEdit(0.0, 2.0, 0.2 + 0.2, 60.0)]  # desplazamiento medio (la deriva promedia -0.2)
+    constant = psola.semitone_curve(edits, 2.0, 1.0, 0)
+    slow = psola.semitone_curve(edits, 2.0, 1.0, 0, retune_speed_ms=200, f0_midi=f0_midi)
+    fast = psola.semitone_curve(edits, 2.0, 1.0, 0, retune_speed_ms=5, f0_midi=f0_midi)
+    core = slice(200, 1800)
+    corrected = lambda curve: (f0_midi + curve[: len(f0_midi)])[core]
+    # Lenta: corrige la deriva (la nota ya no se cala) pero conserva el vibrato.
+    first, last = corrected(slow)[:300].mean(), corrected(slow)[-300:].mean()
+    assert abs(last - first) < 0.1 < abs(corrected(constant)[-300:].mean() - corrected(constant)[:300].mean())
+    assert np.std(corrected(slow) - corrected(slow).mean()) > 0.12
+    # Rápida: aplana la nota sobre el objetivo (efecto Auto-Tune).
+    assert np.std(corrected(fast)) < 0.06
+    assert np.mean(np.abs(corrected(fast) - 60.0)) < 0.05

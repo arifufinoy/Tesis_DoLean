@@ -10,7 +10,7 @@ scripts:
     code: |-
       pm.test("Estado 200", () => pm.response.to.have.status(200));
       const v = pm.response.json();
-      pm.test("Al menos dos versiones", () => pm.expect(v.length).to.be.at.least(2));
+      pm.test("Una versión por corrección", () => pm.expect(v.length).to.be.at.least(5));
       pm.collectionVariables.set("version_id", v[0].id);
     language: text/javascript
-order: 9000
+order: 11000

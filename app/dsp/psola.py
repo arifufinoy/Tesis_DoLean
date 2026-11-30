@@ -40,7 +40,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.signal import oaconvolve
+from scipy.signal import lfilter, oaconvolve
 
 from app.dsp.yin import ANALYSIS_SAMPLE_RATE, _resample, yin_pitch
 
@@ -65,6 +65,72 @@ class PitchEdit:
     start_time: float
     end_time: float
     n_steps: float
+    target_midi: float | None = None  # necesario para unir notas y para la velocidad de corrección
+
+
+MERGE_GAP_SECONDS = 0.04  # notas con el mismo objetivo separadas por menos de esto se unen
+HUMANIZE_WIDTH_CENTS = 15.0
+RETUNE_MAX_DEVIATION = 0.6  # semitonos alrededor del desplazamiento medio que sigue la corrección
+RETUNE_EDGE_MS = 60.0  # al entrar y salir de la nota la corrección vuelve a ser constante  # con humanize=1, desvíos de ~15 c se corrigen muy poco
+
+
+@dataclass
+class _NoteGroup:
+    start_time: float
+    end_time: float
+    n_steps: float
+    target_midi: float | None
+
+
+def merge_contiguous(edits: list[PitchEdit], gap_seconds: float = MERGE_GAP_SECONDS) -> list[_NoteGroup]:
+    """Une notas seguidas con el mismo objetivo (p. ej. una nota larga que el análisis partió).
+
+    El grupo usa un solo desplazamiento: el promedio ponderado por duración. Así no hay saltos
+    de corrección dentro de una nota sostenida.
+    """
+    groups: list[_NoteGroup] = []
+    weights: list[float] = []
+    for edit in sorted(edits, key=lambda item: item.start_time):
+        seconds = max(1e-6, edit.end_time - edit.start_time)
+        last = groups[-1] if groups else None
+        if (
+            last is not None
+            and edit.target_midi is not None
+            and last.target_midi is not None
+            and abs(edit.target_midi - last.target_midi) < 1e-6
+            and edit.start_time - last.end_time <= gap_seconds
+        ):
+            total = weights[-1] + seconds
+            last.n_steps = (last.n_steps * weights[-1] + edit.n_steps * seconds) / total
+            last.end_time = max(last.end_time, edit.end_time)
+            weights[-1] = total
+        else:
+            groups.append(_NoteGroup(edit.start_time, edit.end_time, edit.n_steps, edit.target_midi))
+            weights.append(seconds)
+    return groups
+
+
+def humanize_weight(deviation_cents: np.ndarray | float, humanize: float) -> np.ndarray | float:
+    """Fracción de la corrección que se aplica: ~1 en desvíos grandes, menos en los pequeños.
+
+    humanize=0 corrige todo igual; humanize=1 casi no toca desvíos de unos 10 c y corrige
+    del todo los de 50 c o más. La transición es suave (sin umbral).
+    """
+    if humanize <= 0:
+        return np.ones_like(deviation_cents, dtype=float) if isinstance(deviation_cents, np.ndarray) else 1.0
+    width = HUMANIZE_WIDTH_CENTS + 25.0 * humanize
+    return 1.0 - humanize * np.exp(-((np.abs(deviation_cents) / width) ** 2))
+
+
+def _zero_phase_lowpass(values: np.ndarray, time_constant_ms: float) -> np.ndarray:
+    """Filtro de un polo hacia adelante y hacia atrás (sin retraso), constante en ms (curva a 1 ms)."""
+    if time_constant_ms <= 1 or len(values) < 2:
+        return values
+    alpha = 1.0 - np.exp(-1.0 / time_constant_ms)
+    b, a = [alpha], [1.0, alpha - 1.0]
+    forward, _ = lfilter(b, a, values, zi=[values[0] * (1.0 - alpha)])
+    backward, _ = lfilter(b, a, forward[::-1], zi=[forward[-1] * (1.0 - alpha)])
+    return backward[::-1]
 
 
 def semitone_curve(
@@ -75,34 +141,67 @@ def semitone_curve(
     *,
     attack_ms: float = 0.0,
     min_note_ms: float = 0.0,
+    retune_speed_ms: float | None = None,
+    humanize: float = 0.0,
+    f0_midi: np.ndarray | None = None,
 ) -> np.ndarray:
     """Curva de desplazamiento en semitonos muestreada cada 1 ms, con transiciones suaves.
 
     ``attack_ms`` deja sin corregir el comienzo de cada nota (como mucho un cuarto de su
     duración): ahí el cantante "entra" a la nota y la consonante se apoya en la vocal.
     Las notas más cortas que ``min_note_ms`` (sílabas de paso, adornos) no se corrigen.
+
+    Corrección "musical" (opcional):
+
+    * Las notas seguidas con el mismo objetivo se **unen** (un solo desplazamiento).
+    * ``retune_speed_ms``: en lugar de un desplazamiento constante por nota, la altura se lleva
+      hacia el objetivo con esa constante de tiempo. Valores bajos (0–30 ms) aplanan la nota
+      (efecto Auto-Tune); 100–300 ms corrigen la deriva lenta y conservan el vibrato.
+      Requiere ``f0_midi`` (altura real cada 1 ms, NaN donde no hay voz).
+    * ``humanize`` (0–1): corrige menos los desvíos pequeños y del todo los grandes.
     """
     length = int(np.ceil(duration * CURVE_RATE)) + 1
     curve = np.zeros(length)
-    for edit in sorted(edits, key=lambda item: item.start_time):
-        note_seconds = edit.end_time - edit.start_time
+    use_retune = retune_speed_ms is not None and f0_midi is not None
+    for group in merge_contiguous(edits):
+        note_seconds = group.end_time - group.start_time
         if note_seconds * 1000 < min_note_ms:
             continue
         attack = min(attack_ms / 1000, note_seconds / 4)
         # Si la nota anterior también se corrige y está pegada, no hay ataque: se hace un glide.
-        previous_end = int(round(edit.start_time * CURVE_RATE)) - 1
+        previous_end = int(round(group.start_time * CURVE_RATE)) - 1
         if 0 <= previous_end < length and abs(curve[previous_end]) > 1e-9:
             attack = 0.0
-        start = max(0, int(round((edit.start_time + attack) * CURVE_RATE)))
-        end = min(length, int(round(edit.end_time * CURVE_RATE)))
-        if end > start:
-            curve[start:end] = strength * edit.n_steps
+        start = max(0, int(round((group.start_time + attack) * CURVE_RATE)))
+        end = min(length, int(round(group.end_time * CURVE_RATE)))
+        if end <= start:
+            continue
+        shift = np.full(end - start, group.n_steps)
+        if use_retune and group.target_midi is not None:
+            actual = f0_midi[start:min(end, len(f0_midi))]
+            needed = np.full(end - start, group.n_steps)
+            needed[: len(actual)] = np.where(np.isfinite(actual), group.target_midi - actual, group.n_steps)
+            # Solo se sigue la variación alrededor del desplazamiento medio: lo que se aleja más de
+            # RETUNE_MAX_DEVIATION (glides hacia la nota vecina, errores de detección) no cuenta, y
+            # en los bordes de la nota la variación se apaga para no "tirar" de las transiciones.
+            variation = needed - group.n_steps
+            variation = np.where(np.abs(variation) <= RETUNE_MAX_DEVIATION, variation, 0.0)
+            edge = min(int(RETUNE_EDGE_MS), len(variation) // 3)
+            if edge > 0:
+                taper = np.ones(len(variation))
+                ramp = np.linspace(0.0, 1.0, edge)
+                taper[:edge] = ramp
+                taper[-edge:] = np.minimum(taper[-edge:], ramp[::-1])
+                variation = variation * taper
+            shift = group.n_steps + _zero_phase_lowpass(variation, retune_speed_ms)
+        if humanize > 0:
+            shift = shift * humanize_weight(shift * 100.0, humanize)
+        curve[start:end] = strength * shift
     width = int(round(transition_ms * CURVE_RATE / 1000))
     if width >= 3:
         kernel = np.hanning(width + 2)[1:-1]
         kernel /= kernel.sum()
         # Suavizado: rampas en los bordes de cada nota y glide directo entre notas contiguas.
-        # Se recorta la rampa para que no se extienda fuera de la nota editada más de width/2.
         curve = np.convolve(curve, kernel, mode="same")
     return curve
 
@@ -172,6 +271,18 @@ class F0Track:
             return float(here * (after / here) ** fraction)
         nearest = self.track[min(len(self.track) - 1, int(round(position)))]
         return float(nearest)
+
+    def midi_curve(self, duration: float) -> np.ndarray:
+        """Altura real en MIDI cada 1 ms (NaN donde no hay voz), para la velocidad de corrección."""
+        times = np.arange(int(np.ceil(duration * CURVE_RATE)) + 1) / CURVE_RATE
+        frame_times = np.arange(len(self.track)) * self.frame_seconds
+        voiced = self.track > 0
+        midi = np.full(len(self.track), np.nan)
+        midi[voiced] = 69.0 + 12.0 * np.log2(self.track[voiced] / 440.0)
+        result = np.interp(times, frame_times, np.where(voiced, midi, 0.0))
+        nearest = np.clip(np.round(times / self.frame_seconds).astype(np.int64), 0, len(self.track) - 1)
+        result[~voiced[nearest]] = np.nan
+        return result
 
     def voiced_mask(self, start: int, end: int) -> np.ndarray:
         """Máscara sonora por muestra en [start, end), construida trama a trama (sin índices de 64 bits)."""
@@ -352,6 +463,8 @@ def correct_pitch(
     attack_ms: float = DEFAULT_ATTACK_MS,
     min_note_ms: float = 0.0,
     engine: str = "psola",
+    retune_speed_ms: float | None = None,
+    humanize: float = 0.0,
 ) -> np.ndarray:
     """Aplica las ediciones de tono y devuelve una señal de la misma longitud (float32).
 
@@ -366,8 +479,18 @@ def correct_pitch(
     if not edits or strength <= 0:
         return signal.copy()
     duration = len(signal) / sample_rate
-    curve = semitone_curve(edits, duration, strength, transition_ms, attack_ms=attack_ms, min_note_ms=min_note_ms)
     f0_at = _f0_per_sample_function(signal, sample_rate)
+    curve = semitone_curve(
+        edits,
+        duration,
+        strength,
+        transition_ms,
+        attack_ms=attack_ms,
+        min_note_ms=min_note_ms,
+        retune_speed_ms=retune_speed_ms,
+        humanize=humanize,
+        f0_midi=f0_at.midi_curve(duration) if retune_speed_ms is not None else None,
+    )
     result = signal.copy()
     fade = int(MARGIN_SECONDS * sample_rate)
     for start, end in _regions(curve, sample_rate, len(signal)):

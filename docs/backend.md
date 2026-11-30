@@ -12,7 +12,7 @@ Este documento describe el backend tal como está a finales de noviembre de 2026
 | Procesamiento de audio | numpy/scipy (YIN, PSOLA) en la API · ffmpeg · Praat (`praat-parselmouth`, motor de corrección predeterminado) · WORLD (`pyworld`) · librosa/pYIN en el worker Celery |
 | Correo | API HTTPS de Brevo (Render bloquea SMTP) · Mailpit en local |
 | Despliegue | Render, todo en planes gratuitos (`render.yaml`, Docker) |
-| Colección Postman | `postman/Dolean_API_Completa_v3.postman_collection.json` (63 solicitudes, 40 endpoints) |
+| Colección Postman | `postman/Dolean_API_Completa_v3.postman_collection.json` (65 solicitudes, 40 endpoints) |
 
 ---
 
@@ -147,6 +147,8 @@ Cuerpo de la corrección:
   "auto": {"scale": "detected", "tonic": null, "mode": null, "min_shift_cents": 10},
   "strength": 1.0,
   "transition_ms": 60,
+  "retune_speed_ms": null,
+  "humanize": 0.0,
   "engine": "praat",
   "output_format": "wav"
 }
@@ -155,6 +157,11 @@ Cuerpo de la corrección:
 - Se envía `edits` (manual, hasta 64 notas) **o** `auto` (todas las notas a la escala elegida), pero no ambos.
 - `strength` (0–1): parte de la desviación que se corrige.
 - `transition_ms` (0–300): suavidad de las transiciones.
+- `retune_speed_ms` (0–1000, opcional): velocidad de corrección dentro de cada nota. Vacío = desplazamiento constante, como hasta ahora.
+  - 0–30 ms aplana la nota (sonido tipo Auto-Tune).
+  - 100–300 ms corrige la deriva lenta (una nota que se va calando) y conserva el vibrato.
+- `humanize` (0–1, por defecto 0): corrige menos los desvíos pequeños y del todo los grandes.
+- Las notas seguidas con el mismo objetivo se unen siempre y reciben un solo desplazamiento.
 - `engine`: `praat` (predeterminado), `psola` o `world`. Si no se envía, se usa `CORRECTION_ALGORITHM`. Si Praat no está instalado se usa `psola`, y si Praat o WORLD fallan con un audio la corrección se repite con `psola`.
 - Errores:
   - 422 `nothing_to_correct`: todas las notas ya están afinadas para esa escala.
@@ -230,7 +237,10 @@ Cuerpo de la corrección:
 El proceso es el mismo para los tres motores:
 
 1. **Curva de semitonos** (resolución de 1 ms):
-   - un desplazamiento constante por nota, objetivo menos altura real, que conserva el vibrato;
+   - las notas seguidas con el mismo objetivo se **unen** (una nota larga partida por el análisis no da saltos);
+   - por defecto, un desplazamiento constante por nota, objetivo menos altura real, que conserva el vibrato;
+   - con `retune_speed_ms`, la corrección sigue la altura real con esa constante de tiempo (filtro sin retraso). Ignora glides de más de 0,6 semitonos y vuelve a ser constante en los primeros y últimos 60 ms de la nota;
+   - con `humanize`, cada desvío se multiplica por un peso suave: ~0 en desvíos de unos 10 cents con `humanize=1`, ~1 desde 50 cents;
    - se multiplica por `strength` y se suaviza con `transition_ms`;
    - el **ataque** (los primeros 40 ms de cada nota) no se toca;
    - en modo automático, las notas de menos de 100 ms se dejan igual.
@@ -256,6 +266,16 @@ Coste medido en local con voz real, por cada 3 minutos de audio:
 | praat | ~7 s | ~130 MB (80 MB son la librería de Praat, que se carga en la primera corrección) |
 | psola | ~2 s | ~60 MB |
 | world | ~22 s | parecida a PSOLA, por procesar en bloques |
+
+Corrección musical medida con vocadito (motor PSOLA, notas de 250 ms o más):
+
+| Ajuste | Error final | Tiempo dentro de ±20 c | Vibrato conservado |
+|---|---|---|---|
+| Constante (por defecto) | 3,6 c | 59 % | 100 % |
+| `retune_speed_ms=200` | 3,1 c | 62 % | 99 % |
+| `retune_speed_ms=80` | 2,9 c | 66 % | 97 % |
+| `retune_speed_ms=20` | 2,3 c | 76 % | 84 % |
+| `humanize=0.5` | 5,7 c (corrige menos a propósito) | 58 % | 100 % |
 
 Todo el proceso trabaja en float32 y arma las máscaras trama a trama, para no pasar de los 512 MB del plan gratuito.
 
@@ -331,7 +351,7 @@ Los secretos se cargan en el panel de Render; nunca van en el repositorio.
   - notas: F1 0,59–0,60;
   - puntuación frente a las anotaciones: MAE 3,0, Pearson 0,90;
   - corrección: de 24,5 a 13,9 cents.
-- **Postman**: `postman/Dolean_API_Completa_v3.postman_collection.json` y la carpeta `postman/collections/Dolean API - Completa v3/`. Tiene 63 solicitudes con pruebas automáticas que cubren los 40 endpoints y los errores esperados.
+- **Postman**: `postman/Dolean_API_Completa_v3.postman_collection.json` y la carpeta `postman/collections/Dolean API - Completa v3/`. Tiene 65 solicitudes con pruebas automáticas que cubren los 40 endpoints y los errores esperados.
 
 ---
 

@@ -55,6 +55,8 @@ def run_correction(correction_id: str, job_id: str) -> None:
                 transition_ms=float(parameters.get("transition_ms", 60)),
                 algorithm=parameters.get("algorithm"),
                 min_note_ms=AUTO_MIN_NOTE_MS if parameters.get("mode") == "auto" else 0.0,
+                retune_speed_ms=parameters.get("retune_speed_ms"),
+                humanize=float(parameters.get("humanize") or 0.0),
             )
             storage_key = f"projects/{source_audio.project_id}/versions/{uuid.uuid4()}.wav"
             put_file(output, storage_key, "audio/wav")

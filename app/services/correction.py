@@ -22,6 +22,8 @@ def correct_segments(
     transition_ms: float = 60.0,
     algorithm: str | None = None,
     min_note_ms: float = 0.0,
+    retune_speed_ms: float | None = None,
+    humanize: float = 0.0,
 ) -> None:
     """Aplica los desplazamientos de tono validados y conserva el audio no seleccionado.
 
@@ -31,6 +33,9 @@ def correct_segments(
       y vibrato. Numpy puro. Respaldo cuando Praat no está instalado.
     * Todos dejan intactos consonantes, respiraciones y el ataque de cada nota, y corren en la API.
     * ``librosa``: método anterior (vocoder de fase por nota), solo en el worker.
+
+    ``retune_speed_ms`` y ``humanize``: corrección "musical" (ver app.dsp.psola.semitone_curve).
+    Las notas seguidas con el mismo objetivo se unen siempre.
 
     ``min_note_ms``: las notas más cortas no se corrigen (sílabas de paso); la corrección
     automática usa ``AUTO_MIN_NOTE_MS``, la manual respeta todas las notas que eligió el usuario.
@@ -49,8 +54,22 @@ def correct_segments(
     from app.dsp.yin import _read_wav
 
     signal, sample_rate = _read_wav(source)
-    pitch_edits = [PitchEdit(float(e["start_time"]), float(e["end_time"]), float(e["n_steps"])) for e in edits]
-    options = {"strength": strength, "transition_ms": transition_ms, "min_note_ms": min_note_ms}
+    pitch_edits = [
+        PitchEdit(
+            float(e["start_time"]),
+            float(e["end_time"]),
+            float(e["n_steps"]),
+            float(e["target_midi"]) if e.get("target_midi") is not None else None,
+        )
+        for e in edits
+    ]
+    options = {
+        "strength": strength,
+        "transition_ms": transition_ms,
+        "min_note_ms": min_note_ms,
+        "retune_speed_ms": retune_speed_ms,
+        "humanize": humanize,
+    }
     try:
         corrected = correct_pitch(signal, sample_rate, pitch_edits, engine=engine, **options)
     except Exception:

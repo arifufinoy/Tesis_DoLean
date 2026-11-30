@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "56ff9c4c-e9e6-5004-bfc5-395115cc6fb8",
     "name": "Dolean API - Completa v3",
-    "description": "Colección completa del backend DoLean (estado de noviembre de 2026).\n\nCubre los 40 endpoints: sistema, registro con verificación por correo, sesión, perfil,\nalmacenamiento, proyectos, audios, análisis (puntuación, tonalidad, notas), corrección\n(manual, automática por escala y los motores psola / praat / world), versiones, progreso,\nadministración, recuperación de contraseña y errores esperados.\n\nCómo ejecutarla:\n1. Deja `email` vacío para que se cree una cuenta de prueba en mailinator.com (la consola\n   muestra el enlace del buzón público) o escribe el correo y la contraseña de una cuenta tuya.\n2. Ejecuta la carpeta 01 hasta «Reenviar código»; abre el correo, copia el código de 6 dígitos\n   en la variable `verification_code` y sigue desde «Verificar correo con código».\n   Con una cuenta ya verificada, los pasos de verificación se saltan solos.\n3. El resto corre de corrido con el Runner. Los trabajos (análisis y corrección) se esperan\n   repitiendo la consulta hasta que terminan.\n4. En la carpeta 10 los pasos con código o enlace del correo se saltan si `reset_code` /\n   `reset_token` están vacíos.\n\nNovedades respecto a las colecciones anteriores: verificación de correo, reenvío y bloqueo,\nrecuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,\ntonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores\nde síntesis (GET /corrections/engines y campo `engine`; Praat es el predeterminado y PSOLA\nel respaldo), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.",
+    "description": "Colección completa del backend DoLean (estado de noviembre de 2026).\n\nCubre los 40 endpoints con 65 solicitudes: sistema, registro con verificación por correo, sesión, perfil,\nalmacenamiento, proyectos, audios, análisis (puntuación, tonalidad, notas), corrección\n(manual, automática por escala y los motores psola / praat / world), versiones, progreso,\nadministración, recuperación de contraseña y errores esperados.\n\nCómo ejecutarla:\n1. Deja `email` vacío para que se cree una cuenta de prueba en mailinator.com (la consola\n   muestra el enlace del buzón público) o escribe el correo y la contraseña de una cuenta tuya.\n2. Ejecuta la carpeta 01 hasta «Reenviar código»; abre el correo, copia el código de 6 dígitos\n   en la variable `verification_code` y sigue desde «Verificar correo con código».\n   Con una cuenta ya verificada, los pasos de verificación se saltan solos.\n3. El resto corre de corrido con el Runner. Los trabajos (análisis y corrección) se esperan\n   repitiendo la consulta hasta que terminan.\n4. En la carpeta 10 los pasos con código o enlace del correo se saltan si `reset_code` /\n   `reset_token` están vacíos.\n\nNovedades respecto a las colecciones anteriores: verificación de correo, reenvío y bloqueo,\nrecuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,\ntonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores\nde síntesis (GET /corrections/engines y campo `engine`; Praat es el predeterminado y PSOLA\nel respaldo), corrección musical (`retune_speed_ms`, `humanize`), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -1544,6 +1544,103 @@
           }
         },
         {
+          "name": "38.1. Corrección musical (velocidad y humanizar)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202\", () => pm.response.to.have.status(202));",
+                  "pm.collectionVariables.set(\"correction_job_id\", pm.response.json().job_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
+            "description": "NUEVO. `retune_speed_ms` (0–1000): con qué rapidez la altura se lleva al objetivo dentro de la nota; vacío = desplazamiento constante. 0–30 ms aplana la nota (estilo Auto-Tune); 100–300 ms corrige la deriva y conserva el vibrato. `humanize` (0–1): corrige menos los desvíos pequeños. Las notas seguidas con el mismo objetivo se unen siempre.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_id\": \"{{analysis_id}}\",\n  \"auto\": {\n    \"scale\": \"detected\",\n    \"min_shift_cents\": 5\n  },\n  \"output_format\": \"wav\",\n  \"retune_speed_ms\": 150,\n  \"humanize\": 0.3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "38.2. Esperar: corrección musical",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"correction_job_id\")) {",
+                  "  console.log(\"Se omite: no hay trabajo de corrección.\");",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"corrección musical: sin error\", () => pm.expect(j.status).to.not.eql(\"failed\"));",
+                  "const n = Number(pm.collectionVariables.get(\"poll_count\") || 0);",
+                  "if ([\"pending\", \"processing\"].includes(j.status) && n < 60) {",
+                  "  pm.collectionVariables.set(\"poll_count\", n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"poll_count\", 0);",
+                  "  pm.test(\"corrección musical: completado\", () => pm.expect(j.status).to.eql(\"completed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/jobs/{{correction_job_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "39. Listar versiones corregidas",
           "event": [
             {
@@ -1553,7 +1650,7 @@
                 "exec": [
                   "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
                   "const v = pm.response.json();",
-                  "pm.test(\"Al menos dos versiones\", () => pm.expect(v.length).to.be.at.least(2));",
+                  "pm.test(\"Una versión por corrección\", () => pm.expect(v.length).to.be.at.least(5));",
                   "pm.collectionVariables.set(\"version_id\", v[0].id);"
                 ]
               }

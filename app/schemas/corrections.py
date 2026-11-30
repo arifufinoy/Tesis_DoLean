@@ -42,6 +42,22 @@ class CorrectionRequestCreate(BaseModel):
         le=300,
         description="Duración de la transición suave al entrar, salir y pasar entre notas corregidas (ms).",
     )
+    retune_speed_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=1000,
+        description=(
+            "Velocidad de corrección: con qué rapidez la altura se lleva al objetivo dentro de cada nota. "
+            "Vacío = desplazamiento constante por nota (conserva todo el vibrato y la deriva). "
+            "0–30 ms aplana la nota (estilo Auto-Tune); 100–300 ms corrige la deriva lenta y conserva el vibrato."
+        ),
+    )
+    humanize: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description="0–1: corrige menos los desvíos pequeños y del todo los grandes (1 = casi no toca desvíos de ~10 cents).",
+    )
     engine: Literal["psola", "praat", "world"] | None = Field(
         default=None,
         description=(

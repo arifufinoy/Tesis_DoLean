@@ -87,6 +87,8 @@ def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate
         "output_format": payload.output_format,
         "strength": payload.strength,
         "transition_ms": payload.transition_ms,
+        "retune_speed_ms": payload.retune_speed_ms,
+        "humanize": payload.humanize,
         "algorithm": algorithm,
         "mode": "auto" if payload.auto is not None else "manual",
         "scale": (f"{applied_key.tonic_name} {applied_key.mode}" if applied_key else "chromatic") if payload.auto is not None else None,
