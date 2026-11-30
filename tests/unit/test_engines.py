@@ -73,3 +73,13 @@ def test_failing_engine_falls_back_to_psola(tmp_path, monkeypatch):
     monkeypatch.setattr(engines, "praat_region", broken)
     correction.correct_segments(source, output, [{"start_time": 0.6, "end_time": 1.2, "n_steps": -0.4}], algorithm="praat")
     assert output.exists() and output.stat().st_size > 44
+
+
+def test_contiguous_notes_are_not_an_overlap():
+    from app.services.correction import segments_overlap
+
+    # Notas legato: el fin de una y el inicio de la siguiente difieren por redondeo (bug real).
+    assert not segments_overlap((0.0232, 0.6269 + 3e-14), (0.6269, 1.2307))
+    assert not segments_overlap((0.0, 1.0), (1.0, 2.0))
+    assert segments_overlap((0.0, 1.0), (0.9, 2.0))
+    assert segments_overlap((0.5, 0.6), (0.0, 2.0))

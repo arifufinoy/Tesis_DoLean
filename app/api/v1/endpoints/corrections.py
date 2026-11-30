@@ -14,6 +14,7 @@ from app.schemas.corrections import CorrectionEnginesResponse, CorrectionRequest
 from app.core.config import settings
 from app.services.key_suggestions import resolve_key, suggest_targets
 from app.services.worker_wake import wake_worker
+from app.services.correction import segments_overlap
 from app.tasks.correction import correct_audio_task, run_correction
 from app.storage.minio_storage import stream_file
 
@@ -76,7 +77,7 @@ def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate
         if note is None or note.detected_midi is None:
             raise HTTPException(status_code=422, detail="Una nota no pertenece al análisis o no tiene tono detectable")
         interval = (note.start_time, note.end_time)
-        if any(interval[0] < other[1] and other[0] < interval[1] for other in intervals):
+        if any(segments_overlap(interval, other) for other in intervals):
             raise HTTPException(status_code=422, detail="Los segmentos de corrección no pueden superponerse")
         intervals.append(interval)
         edits.append({"note_id": str(note.id), "start_time": note.start_time, "end_time": note.end_time, "n_steps": target_midi - note.detected_midi, "target_midi": target_midi})

@@ -3,6 +3,12 @@ from pathlib import Path
 import logging
 
 AUTO_MIN_NOTE_MS = 100.0
+OVERLAP_TOLERANCE_SECONDS = 0.001  # notas legato contiguas: el redondeo deja diferencias de ~1e-14 s
+
+
+def segments_overlap(first: tuple[float, float], second: tuple[float, float]) -> bool:
+    """True si dos notas se solapan de verdad (más de 1 ms); las contiguas no cuentan."""
+    return first[0] < second[1] - OVERLAP_TOLERANCE_SECONDS and second[0] < first[1] - OVERLAP_TOLERANCE_SECONDS
 
 logger = logging.getLogger(__name__)
 
