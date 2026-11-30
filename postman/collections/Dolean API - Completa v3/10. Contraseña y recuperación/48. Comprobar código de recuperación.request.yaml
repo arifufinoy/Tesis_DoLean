@@ -1,0 +1,29 @@
+$kind: http-request
+description: "No consume el código. 400 `invalid_code` si no es válido."
+url: "{{api_url}}/auth/verify-reset-code"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "code": "{{reset_code}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (!pm.collectionVariables.get("reset_code")) {
+        console.log("Se omite: copia el código del correo de recuperación en reset_code.");
+        pm.execution.skipRequest();
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.test("Código válido", () => pm.expect(pm.response.json().valid).to.eql(true));
+    language: text/javascript
+order: 4000

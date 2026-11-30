@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models import Analysis, AudioFile, CorrectionRequest, ProcessedVersion, ProcessingJob, ProcessingStatus, Project, User
-from app.schemas.corrections import CorrectionRequestCreate, CorrectionStartResponse, ProcessedVersionResponse
+from app.dsp.engines import available_engines, default_engine, engine_available
+from app.schemas.corrections import CorrectionEnginesResponse, CorrectionRequestCreate, CorrectionStartResponse, ProcessedVersionResponse
 from app.core.config import settings
 from app.services.key_suggestions import resolve_key, suggest_targets
 from app.services.worker_wake import wake_worker
@@ -26,9 +27,22 @@ def owned_audio(audio_file_id: uuid.UUID, user_id: uuid.UUID, db: Session) -> Au
     return audio
 
 
+@router.get("/corrections/engines", response_model=CorrectionEnginesResponse, summary="Motores de corrección disponibles")
+def list_engines(current_user: User = Depends(get_current_user)) -> CorrectionEnginesResponse:
+    del current_user
+    return CorrectionEnginesResponse(default=default_engine(), available=available_engines())
+
+
 @router.post("/audio-files/{audio_file_id}/corrections", response_model=CorrectionStartResponse, status_code=status.HTTP_202_ACCEPTED, summary="Solicitar corrección de afinación")
 def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> CorrectionStartResponse:
     audio = owned_audio(audio_file_id, current_user.id, db)
+    algorithm = (payload.engine or default_engine()).lower()
+    if algorithm != "librosa" and not engine_available(algorithm):
+        raise HTTPException(
+            status_code=422,
+            detail=f"El motor de corrección '{algorithm}' no está instalado en el servidor",
+            headers={"X-Error-Code": "engine_unavailable"},
+        )
     analysis = db.scalar(select(Analysis).where(Analysis.id == payload.analysis_id, Analysis.audio_file_id == audio.id).options(selectinload(Analysis.notes)))
     if analysis is None:
         raise HTTPException(status_code=404, detail="Análisis no encontrado para el archivo indicado")
@@ -66,7 +80,6 @@ def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate
             raise HTTPException(status_code=422, detail="Los segmentos de corrección no pueden superponerse")
         intervals.append(interval)
         edits.append({"note_id": str(note.id), "start_time": note.start_time, "end_time": note.end_time, "n_steps": target_midi - note.detected_midi, "target_midi": target_midi})
-    algorithm = settings.correction_algorithm.lower()
     parameters = {
         "analysis_id": str(analysis.id),
         "edits": edits,
@@ -92,7 +105,7 @@ def create_correction(audio_file_id: uuid.UUID, payload: CorrectionRequestCreate
         job.celery_task_id = task.id
         db.commit()
     else:
-        # PSOLA es numpy puro y tarda segundos: se ejecuta en la API tras responder.
+        # PSOLA, Praat y WORLD tardan segundos: se ejecutan en la API tras responder.
         background_tasks.add_task(run_correction, str(correction.id), str(job.id))
     return CorrectionStartResponse(
         correction_request_id=correction.id,

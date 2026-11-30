@@ -1,0 +1,16 @@
+$kind: http-request
+url: "{{api_url}}/audio-files/{{audio_file_id}}/versions"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const v = pm.response.json();
+      pm.test("Al menos dos versiones", () => pm.expect(v.length).to.be.at.least(2));
+      pm.collectionVariables.set("version_id", v[0].id);
+    language: text/javascript
+order: 9000

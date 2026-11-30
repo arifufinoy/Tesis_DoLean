@@ -1,0 +1,49 @@
+$kind: collection
+description: |-
+  Colección completa del backend DoLean (estado de noviembre de 2026).
+
+  Cubre los 40 endpoints: sistema, registro con verificación por correo, sesión, perfil,
+  almacenamiento, proyectos, audios, análisis (puntuación, tonalidad, notas), corrección
+  (manual, automática por escala y los motores psola / praat / world), versiones, progreso,
+  administración, recuperación de contraseña y errores esperados.
+
+  Cómo ejecutarla:
+  1. Deja `email` vacío para que se cree una cuenta de prueba en mailinator.com (la consola
+     muestra el enlace del buzón público) o escribe el correo y la contraseña de una cuenta tuya.
+  2. Ejecuta la carpeta 01 hasta «Reenviar código»; abre el correo, copia el código de 6 dígitos
+     en la variable `verification_code` y sigue desde «Verificar correo con código».
+     Con una cuenta ya verificada, los pasos de verificación se saltan solos.
+  3. El resto corre de corrido con el Runner. Los trabajos (análisis y corrección) se esperan
+     repitiendo la consulta hasta que terminan.
+  4. En la carpeta 10 los pasos con código o enlace del correo se saltan si `reset_code` /
+     `reset_token` están vacíos.
+
+  Novedades respecto a las colecciones anteriores: verificación de correo, reenvío y bloqueo,
+  recuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,
+  tonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores
+  de síntesis (GET /corrections/engines y campo `engine`; Praat es el predeterminado y PSOLA
+  el respaldo), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.
+variables:
+  base_url: "https://dolean-api.onrender.com"
+  api_url: "{{base_url}}/api/v1"
+  email: ""
+  password: ""
+  new_password: "NuevaClave2026!"
+  reset_password: "Restablecida2026!"
+  verification_code: ""
+  verification_token: ""
+  reset_code: ""
+  reset_token: ""
+  access_token: ""
+  refresh_token: ""
+  user_id: ""
+  project_id: ""
+  audio_file_id: ""
+  analysis_id: ""
+  job_id: ""
+  note_id: ""
+  target_midi: ""
+  correction_job_id: ""
+  version_id: ""
+  default_engine: "psola"
+  poll_count: "0"

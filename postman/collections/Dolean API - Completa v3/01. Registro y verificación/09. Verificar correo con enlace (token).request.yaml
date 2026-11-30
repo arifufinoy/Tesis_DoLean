@@ -1,0 +1,27 @@
+$kind: http-request
+description: "Alternativa al código: el parámetro `token` del enlace del correo."
+url: "{{api_url}}/auth/verify-email"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "token": "{{verification_token}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (!pm.collectionVariables.get("verification_token")) {
+        console.log("Se omite: pega el token del enlace del correo en verification_token (alternativa al código).");
+        pm.execution.skipRequest();
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200 o 409", () => pm.expect(pm.response.code).to.be.oneOf([200, 409]));
+    language: text/javascript
+order: 5000

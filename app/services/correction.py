@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from app.core.config import settings
+import logging
+
+AUTO_MIN_NOTE_MS = 100.0
+
+logger = logging.getLogger(__name__)
 
 
 def correct_segments(
@@ -11,17 +15,27 @@ def correct_segments(
     strength: float = 1.0,
     transition_ms: float = 60.0,
     algorithm: str | None = None,
+    min_note_ms: float = 0.0,
 ) -> None:
     """Aplica los desplazamientos de tono validados y conserva el audio no seleccionado.
 
-    * ``psola`` (por defecto): corrección natural en el dominio del tiempo (app.dsp.psola),
-      conserva timbre y vibrato, con transiciones suaves. Numpy puro: corre en la API.
+    * ``praat`` (por defecto) / ``world``: motores de síntesis de app.dsp.engines. Si fallan con
+      un audio, la corrección se repite con ``psola``.
+    * ``psola``: corrección natural en el dominio del tiempo (app.dsp.psola), conserva timbre
+      y vibrato. Numpy puro. Respaldo cuando Praat no está instalado.
+    * Todos dejan intactos consonantes, respiraciones y el ataque de cada nota, y corren en la API.
     * ``librosa``: método anterior (vocoder de fase por nota), solo en el worker.
+
+    ``min_note_ms``: las notas más cortas no se corrigen (sílabas de paso); la corrección
+    automática usa ``AUTO_MIN_NOTE_MS``, la manual respeta todas las notas que eligió el usuario.
     """
     for edit in edits:
         if edit["end_time"] <= edit["start_time"]:
             raise ValueError("El segmento de corrección no tiene duración válida")
-    if (algorithm or settings.correction_algorithm).lower() == "librosa":
+    from app.dsp.engines import default_engine
+
+    engine = (algorithm or default_engine()).lower()
+    if engine == "librosa":
         _correct_with_librosa(source, output, edits)
         return
 
@@ -29,13 +43,16 @@ def correct_segments(
     from app.dsp.yin import _read_wav
 
     signal, sample_rate = _read_wav(source)
-    corrected = correct_pitch(
-        signal,
-        sample_rate,
-        [PitchEdit(float(e["start_time"]), float(e["end_time"]), float(e["n_steps"])) for e in edits],
-        strength=strength,
-        transition_ms=transition_ms,
-    )
+    pitch_edits = [PitchEdit(float(e["start_time"]), float(e["end_time"]), float(e["n_steps"])) for e in edits]
+    options = {"strength": strength, "transition_ms": transition_ms, "min_note_ms": min_note_ms}
+    try:
+        corrected = correct_pitch(signal, sample_rate, pitch_edits, engine=engine, **options)
+    except Exception:
+        if engine == "psola":
+            raise
+        # Un motor externo (Praat/WORLD) no debe dejar al usuario sin corrección: respaldo PSOLA.
+        logger.exception("El motor %s falló; se repite la corrección con psola", engine)
+        corrected = correct_pitch(signal, sample_rate, pitch_edits, engine="psola", **options)
     _write_wav(output, corrected, sample_rate)
 
 

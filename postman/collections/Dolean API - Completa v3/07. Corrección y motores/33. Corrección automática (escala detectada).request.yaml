@@ -1,0 +1,30 @@
+$kind: http-request
+description: "Todas las notas a la nota más cercana de la escala detectada; ignora desvíos menores a `min_shift_cents`. Sin `engine` usa el motor predeterminado (Praat)."
+url: "{{api_url}}/audio-files/{{audio_file_id}}/corrections"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "analysis_id": "{{analysis_id}}",
+      "auto": {
+        "scale": "detected",
+        "min_shift_cents": 10
+      },
+      "output_format": "wav",
+      "strength": 0.9,
+      "transition_ms": 80
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 202", () => pm.response.to.have.status(202));
+      pm.collectionVariables.set("correction_job_id", pm.response.json().job_id);
+    language: text/javascript
+order: 3000

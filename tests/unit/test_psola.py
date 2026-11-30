@@ -99,3 +99,74 @@ def test_correct_segments_writes_corrected_wav(tmp_path):
     assert sample_rate == SR and len(y) == len(x)
     measured = np.median(cents(y, 1.15, 1.85))
     assert measured == pytest.approx(5900, abs=8)
+
+
+# --- Naturalidad con voz real: trabas, cortes de palabras y ganancia -----------------------------
+
+
+def frame_cents(sig, a, b, hop=64):
+    seg = yin._resample(sig[int(a * SR) : int(b * SR)], SR, 11025)
+    f0, voiced, _ = yin.yin_pitch(seg, 11025, fmin=60, fmax=1100, hop_length=hop)
+    return np.where(voiced, 1200 * np.log2(np.where(voiced, f0, 1.0) / 440) + 6900, np.nan)
+
+
+def test_resynthesis_is_transparent_frame_by_frame():
+    # Con un desplazamiento casi nulo, la altura de cada trama debe quedar igual: sin jitter de marcas.
+    x = voice([(55, 1.0), (57.2, 1.2), (59, 1.0)], vib_cents=35)
+    y = psola.correct_pitch(x, SR, [psola.PitchEdit(1.0, 2.2, 0.002)])
+    error = np.abs(frame_cents(y, 1.1, 2.1) - frame_cents(x, 1.1, 2.1))
+    error = error[np.isfinite(error)]
+    assert np.percentile(error, 90) < 5
+    assert np.mean(error > 25) < 0.01
+
+
+def test_consonants_between_notes_are_kept_original():
+    x = voice([(57, 0.8), (59, 0.8)])
+    rng = np.random.default_rng(1)
+    burst = slice(int(0.78 * SR), int(0.86 * SR))  # "s" entre dos notas corregidas
+    x = x.copy()
+    x[burst] = (0.15 * rng.standard_normal(burst.stop - burst.start)).astype(np.float32)
+    y = psola.correct_pitch(x, SR, [psola.PitchEdit(0.0, 0.78, 0.5), psola.PitchEdit(0.86, 1.6, -0.5)])
+    core = slice(burst.start + int(0.012 * SR), burst.stop - int(0.012 * SR))
+    assert np.max(np.abs(y[core] - x[core])) < 1e-3
+
+
+def test_large_downward_shift_has_no_gain_spikes():
+    x = voice([(64, 1.5)], vib_cents=20)
+    y = psola.correct_pitch(x, SR, [psola.PitchEdit(0.0, 1.5, -5.0)], attack_ms=0)
+    n = int(0.01 * SR)
+    frames = slice(int(0.1 * SR), int(1.4 * SR))
+    rx = np.sqrt(np.mean(x[frames][: (len(x[frames]) // n) * n].reshape(-1, n) ** 2, axis=1))
+    ry = np.sqrt(np.mean(y[frames][: (len(y[frames]) // n) * n].reshape(-1, n) ** 2, axis=1))
+    assert np.max(ry / rx) < 1.6 and np.min(ry / rx) > 0.5
+
+
+def test_f0_track_cleaning_fills_gaps_drops_islands_and_fixes_octaves():
+    hop = 64 / 11025
+    f0 = np.full(200, 220.0)
+    voiced = np.ones(200, bool)
+    voiced[50:53] = False  # hueco de ~17 ms dentro de una nota: no es consonante
+    voiced[100:140] = False  # consonante real (~230 ms)
+    voiced[120:122] = True  # isla de 2 tramas en medio de la consonante
+    f0[80] = 440.0  # salto de octava aislado
+    track = psola.clean_f0_track(f0, voiced, hop)
+    assert np.all(track[50:53] > 0)
+    assert np.all(track[100:140] == 0)
+    assert track[80] == pytest.approx(220.0, rel=0.01)
+
+
+def test_attack_and_short_notes_are_left_untouched():
+    edits = [psola.PitchEdit(0.0, 0.5, 1.0), psola.PitchEdit(1.0, 1.06, 1.0)]
+    curve = psola.semitone_curve(edits, 2.0, 1.0, 0, attack_ms=40, min_note_ms=100)
+    assert np.all(curve[:40] == 0) and np.all(curve[40:500] == 1.0)
+    assert np.all(curve[1000:1060] == 0)
+    # Dos notas pegadas y corregidas: sin ataque en la segunda (glide continuo).
+    glued = psola.semitone_curve([psola.PitchEdit(0.0, 0.5, 1.0), psola.PitchEdit(0.5, 1.0, 2.0)], 1.5, 1.0, 0, attack_ms=40)
+    assert np.all(glued[500:1000] == 2.0)
+
+
+def test_soft_limiter_only_touches_peaks():
+    x = np.array([0.1, -0.5, 0.97, -1.3, 2.0])
+    y = psola._soft_limit(x)
+    assert np.array_equal(y[:2], x[:2])
+    assert np.all(np.abs(y) < 1.0) and y[2] < 0.97 and y[3] < 0 and y[4] > y[2]

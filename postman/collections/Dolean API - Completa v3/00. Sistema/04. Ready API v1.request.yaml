@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{api_url}}/ready"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const r = pm.response.json();
+      pm.test("status ready", () => pm.expect(r.status).to.eql("ready"));
+      pm.test("Base de datos, almacenamiento y Redis", () => { pm.expect(r.checks).to.have.property("postgresql"); pm.expect(r.checks).to.have.property("minio"); pm.expect(r.checks).to.have.property("redis"); });
+    language: text/javascript
+order: 4000

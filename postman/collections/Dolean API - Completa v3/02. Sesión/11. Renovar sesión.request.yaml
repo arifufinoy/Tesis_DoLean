@@ -1,0 +1,26 @@
+$kind: http-request
+description: "Rotación: el refresh token anterior queda revocado."
+url: "{{api_url}}/auth/refresh"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "refresh_token": "{{refresh_token}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      const anterior = pm.collectionVariables.get("refresh_token");
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const t = pm.response.json();
+      pm.test("Devuelve tokens", () => { pm.expect(t.access_token).to.be.a("string"); pm.expect(t.refresh_token).to.be.a("string"); });
+      pm.collectionVariables.set("access_token", t.access_token);
+      pm.collectionVariables.set("refresh_token", t.refresh_token);
+      pm.test("Rota el refresh token", () => pm.expect(t.refresh_token).to.not.eql(anterior));
+    language: text/javascript
+order: 2000

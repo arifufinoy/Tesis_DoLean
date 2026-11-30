@@ -1,0 +1,35 @@
+$kind: http-request
+description: "NUEVO. Vocoder WORLD; más lento (unas 10 veces PSOLA)."
+url: "{{api_url}}/audio-files/{{audio_file_id}}/corrections"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "analysis_id": "{{analysis_id}}",
+      "auto": {
+        "scale": "chromatic",
+        "min_shift_cents": 10
+      },
+      "output_format": "wav",
+      "engine": "world"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 202 o 422", () => pm.expect(pm.response.code).to.be.oneOf([202, 422]));
+      if (pm.response.code === 422) {
+        pm.test("Código de error engine_unavailable", () => pm.expect(pm.response.json().error.code).to.eql("engine_unavailable"));
+        console.log("Motor no instalado en el servidor: se omite la espera.");
+        pm.collectionVariables.set("correction_job_id", "");
+      } else {
+        pm.collectionVariables.set("correction_job_id", pm.response.json().job_id);
+      }
+    language: text/javascript
+order: 7000

@@ -1,0 +1,30 @@
+$kind: http-request
+description: "Una cuenta sin verificar recibe 403 `email_not_verified`. Si ya está verificada, inicia sesión."
+url: "{{api_url}}/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "password": "{{password}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200 o 403", () => pm.expect(pm.response.code).to.be.oneOf([200, 403]));
+      if (pm.response.code === 403) {
+        pm.test("Código de error email_not_verified", () => pm.expect(pm.response.json().error.code).to.eql("email_not_verified"));
+      } else {
+        console.log("La cuenta ya estaba verificada: se guardan los tokens.");
+        const t = pm.response.json();
+        pm.test("Devuelve tokens", () => { pm.expect(t.access_token).to.be.a("string"); pm.expect(t.refresh_token).to.be.a("string"); });
+        pm.collectionVariables.set("access_token", t.access_token);
+        pm.collectionVariables.set("refresh_token", t.refresh_token);
+        }
+    language: text/javascript
+order: 2000

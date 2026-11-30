@@ -1,0 +1,20 @@
+$kind: http-request
+description: "Envía un código de 6 dígitos y un enlace (30 min). Respuesta genérica."
+url: "{{api_url}}/auth/forgot-password"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 202", () => pm.response.to.have.status(202));
+    language: text/javascript
+order: 3000

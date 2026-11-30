@@ -1,0 +1,28 @@
+$kind: http-request
+description: "Repite la consulta hasta `completed` o `failed`."
+url: "{{api_url}}/jobs/{{job_id}}"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      setTimeout(() => {}, 2000);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const j = pm.response.json();
+      pm.test("Análisis: sin error", () => pm.expect(j.status).to.not.eql("failed"));
+      const n = Number(pm.collectionVariables.get("poll_count") || 0);
+      if (["pending", "processing"].includes(j.status) && n < 60) {
+        pm.collectionVariables.set("poll_count", n + 1);
+        pm.execution.setNextRequest(pm.info.requestName);
+      } else {
+        pm.collectionVariables.set("poll_count", 0);
+        pm.test("Análisis: completado", () => pm.expect(j.status).to.eql("completed"));
+      }
+    language: text/javascript
+order: 2000

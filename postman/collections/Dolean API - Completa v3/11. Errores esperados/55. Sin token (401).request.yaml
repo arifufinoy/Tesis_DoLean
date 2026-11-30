@@ -1,0 +1,11 @@
+$kind: http-request
+url: "{{api_url}}/users/me"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 401", () => pm.response.to.have.status(401));
+    language: text/javascript
+order: 4000

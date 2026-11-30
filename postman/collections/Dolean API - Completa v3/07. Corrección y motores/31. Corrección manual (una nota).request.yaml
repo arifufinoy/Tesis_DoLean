@@ -1,0 +1,32 @@
+$kind: http-request
+description: "Lleva la nota más desafinada a su semitono. `strength` 0–1 (parte de la desviación que se corrige) y `transition_ms` 0–300."
+url: "{{api_url}}/audio-files/{{audio_file_id}}/corrections"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "analysis_id": "{{analysis_id}}",
+      "edits": [
+        {
+          "note_id": "{{note_id}}",
+          "target_midi": {{target_midi}}
+        }
+      ],
+      "output_format": "wav",
+      "strength": 1,
+      "transition_ms": 60
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 202", () => pm.response.to.have.status(202));
+      pm.collectionVariables.set("correction_job_id", pm.response.json().job_id);
+    language: text/javascript
+order: 1000

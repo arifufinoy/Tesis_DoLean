@@ -1,0 +1,32 @@
+$kind: http-request
+description: "Verifica la cuenta e inicia sesión. Errores: 400 `invalid_code`, 409 `email_already_verified`."
+url: "{{api_url}}/auth/verify-email"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "code": "{{verification_code}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (!pm.collectionVariables.get("verification_code")) {
+        console.log("Se omite: copia el código del correo en la variable verification_code.");
+        pm.execution.skipRequest();
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const t = pm.response.json();
+      pm.test("Devuelve tokens", () => { pm.expect(t.access_token).to.be.a("string"); pm.expect(t.refresh_token).to.be.a("string"); });
+      pm.collectionVariables.set("access_token", t.access_token);
+      pm.collectionVariables.set("refresh_token", t.refresh_token);
+    language: text/javascript
+order: 4000

@@ -1,0 +1,17 @@
+$kind: http-request
+description: "Tonalidad (Krumhansl–Schmuckler) y nota objetivo sugerida por nota según la escala."
+url: "{{api_url}}/analyses/{{analysis_id}}/key?scale=detected"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const k = pm.response.json();
+      pm.test("Sugerencias por nota", () => pm.expect(k.suggestions).to.be.a("array"));
+      pm.test("Histograma de 12 clases", () => pm.expect(k.histogram.length).to.eql(12));
+    language: text/javascript
+order: 5000

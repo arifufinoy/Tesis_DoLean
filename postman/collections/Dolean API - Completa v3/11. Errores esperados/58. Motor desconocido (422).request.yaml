@@ -1,0 +1,26 @@
+$kind: http-request
+url: "{{api_url}}/audio-files/{{audio_file_id}}/corrections"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "analysis_id": "{{analysis_id}}",
+      "auto": {
+        "scale": "detected"
+      },
+      "engine": "autotune"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 422", () => pm.response.to.have.status(422));
+      pm.test("Código de error validation_error", () => pm.expect(pm.response.json().error.code).to.eql("validation_error"));
+    language: text/javascript
+order: 7000

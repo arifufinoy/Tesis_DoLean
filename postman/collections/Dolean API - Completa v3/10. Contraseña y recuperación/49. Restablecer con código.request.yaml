@@ -1,0 +1,30 @@
+$kind: http-request
+description: "Cierra todas las sesiones; deja la cuenta verificada y desbloqueada."
+url: "{{api_url}}/auth/reset-password"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "code": "{{reset_code}}",
+      "new_password": "{{reset_password}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      if (!pm.collectionVariables.get("reset_code")) {
+        console.log("Se omite: sin código de recuperación.");
+        pm.execution.skipRequest();
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.collectionVariables.set("password", pm.collectionVariables.get("reset_password"));
+    language: text/javascript
+order: 5000

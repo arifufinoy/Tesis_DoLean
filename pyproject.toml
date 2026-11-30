@@ -33,6 +33,12 @@ dev = [
     "pytest==8.3.4",
     "ruff==0.9.2",
 ]
+# Motores de corrección alternativos (CORRECTION_ALGORITHM o "engine" por solicitud).
+# pyworld solo publica código fuente para Linux: necesita gcc/g++ al instalar (ver Dockerfile).
+engines = [
+    "praat-parselmouth==0.4.7",
+    "pyworld==0.3.5",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

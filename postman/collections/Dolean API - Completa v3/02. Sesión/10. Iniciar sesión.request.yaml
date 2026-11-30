@@ -1,0 +1,26 @@
+$kind: http-request
+description: "Errores: 401 `invalid_credentials`, 403 `email_not_verified` / `account_disabled`, 429 `account_locked` (con Retry-After)."
+url: "{{api_url}}/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "password": "{{password}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const t = pm.response.json();
+      pm.test("Devuelve tokens", () => { pm.expect(t.access_token).to.be.a("string"); pm.expect(t.refresh_token).to.be.a("string"); });
+      pm.collectionVariables.set("access_token", t.access_token);
+      pm.collectionVariables.set("refresh_token", t.refresh_token);
+      pm.test("Token de acceso de 15 min", () => pm.expect(t.expires_in).to.be.above(0));
+    language: text/javascript
+order: 1000

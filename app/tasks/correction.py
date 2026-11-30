@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.db.session import SessionLocal
 from app.models import CorrectionRequest, ProcessedVersion, ProcessingJob, ProcessingStatus
 from app.services import audio_cache
-from app.services.correction import correct_segments
+from app.services.correction import AUTO_MIN_NOTE_MS, correct_segments
 from app.storage.minio_storage import download_file, put_file
 from app.tasks.celery_app import celery_app, peak_memory_mb
 
@@ -54,6 +54,7 @@ def run_correction(correction_id: str, job_id: str) -> None:
                 strength=float(parameters.get("strength", 1.0)),
                 transition_ms=float(parameters.get("transition_ms", 60)),
                 algorithm=parameters.get("algorithm"),
+                min_note_ms=AUTO_MIN_NOTE_MS if parameters.get("mode") == "auto" else 0.0,
             )
             storage_key = f"projects/{source_audio.project_id}/versions/{uuid.uuid4()}.wav"
             put_file(output, storage_key, "audio/wav")

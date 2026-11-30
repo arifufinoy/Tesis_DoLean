@@ -1,0 +1,16 @@
+$kind: http-request
+url: "{{api_url}}/users/me"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const me = pm.response.json();
+      pm.test("Correo verificado", () => pm.expect(me.email_verified).to.eql(true));
+      pm.collectionVariables.set("user_id", me.id);
+    language: text/javascript
+order: 1000

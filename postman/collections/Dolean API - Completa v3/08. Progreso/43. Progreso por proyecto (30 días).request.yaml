@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{api_url}}/users/me/progress?project_id={{project_id}}&days=30&limit=20"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.test("Solo el proyecto", () => pm.response.json().items.forEach(i => pm.expect(i.project_id).to.eql(pm.collectionVariables.get("project_id"))));
+    language: text/javascript
+order: 2000

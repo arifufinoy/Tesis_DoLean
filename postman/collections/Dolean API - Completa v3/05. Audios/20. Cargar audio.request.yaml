@@ -1,0 +1,24 @@
+$kind: http-request
+description: "multipart, campo `upload`: WAV o MP3, hasta 50 MB y 3 minutos. 413 `storage_quota_exceeded` si se supera la cuota. El análisis se precalcula al subir. Archivo de ejemplo: artifacts/audio-fixtures/melodia_desafinada.wav."
+url: "{{api_url}}/projects/{{project_id}}/audio-files"
+method: POST
+body:
+  type: formdata
+  content:
+    - type: file
+      key: upload
+      src:
+        - C:\Users\Hola\Desktop\Semestre\Tesis\Dolean\artifacts\audio-fixtures\melodia_desafinada.wav
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 201", () => pm.response.to.have.status(201));
+      const a = pm.response.json();
+      pm.collectionVariables.set("audio_file_id", a.id);
+      pm.test("Duración y frecuencia", () => { pm.expect(a.duration_seconds).to.be.above(0); pm.expect(a.sample_rate).to.be.above(0); });
+    language: text/javascript
+order: 1000

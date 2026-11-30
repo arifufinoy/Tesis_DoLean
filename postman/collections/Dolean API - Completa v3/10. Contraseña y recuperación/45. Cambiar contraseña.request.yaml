@@ -1,0 +1,24 @@
+$kind: http-request
+description: "Cierra las demás sesiones (revoca los refresh tokens) y avisa por correo."
+url: "{{api_url}}/users/me/password"
+method: PUT
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "current_password": "{{password}}",
+      "new_password": "{{new_password}}"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 204", () => pm.response.to.have.status(204));
+      pm.collectionVariables.set("password", pm.collectionVariables.get("new_password"));
+    language: text/javascript
+order: 1000

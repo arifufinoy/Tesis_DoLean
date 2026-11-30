@@ -1,0 +1,17 @@
+$kind: http-request
+description: "YIN en la API (segundos). 409 si ya hay un análisis en curso para el audio."
+url: "{{api_url}}/audio-files/{{audio_file_id}}/analyses"
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 202", () => pm.response.to.have.status(202));
+      const s = pm.response.json();
+      pm.collectionVariables.set("analysis_id", s.analysis_id);
+      pm.collectionVariables.set("job_id", s.job_id);
+    language: text/javascript
+order: 1000

@@ -1,0 +1,16 @@
+$kind: http-request
+url: "{{api_url}}/users/me/progress"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const p = pm.response.json();
+      pm.test("Resumen, semanas e items", () => { pm.expect(p.summary.recordings).to.be.at.least(1); pm.expect(p.weekly).to.be.a("array"); pm.expect(p.items).to.be.a("array"); });
+      pm.test("Tendencia válida", () => pm.expect(p.summary.trend).to.be.oneOf(["mejorando", "estable", "empeorando", "sin_datos"]));
+    language: text/javascript
+order: 1000

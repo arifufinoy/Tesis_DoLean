@@ -1,0 +1,20 @@
+$kind: http-request
+description: "Tras cerrar sesión, el refresh token ya no sirve."
+url: "{{api_url}}/auth/refresh"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "refresh_token": "{{refresh_token}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 401", () => pm.response.to.have.status(401));
+    language: text/javascript
+order: 5000

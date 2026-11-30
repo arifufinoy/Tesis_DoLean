@@ -1,0 +1,22 @@
+$kind: http-request
+description: "Puntuación 0–100 (100 hasta 10 cents, 0 desde 50), desviación media, notas afinadas, tonalidad y notas con su desvío. `detected_midi` trae decimales (altura real)."
+url: "{{api_url}}/analyses/{{analysis_id}}"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const a = pm.response.json();
+      pm.test("Completado con puntuación", () => { pm.expect(a.status).to.eql("completed"); pm.expect(a.tuning_score).to.be.a("number"); pm.expect(a.score_label).to.be.a("string"); });
+      pm.test("Tonalidad detectada", () => pm.expect(a.key_label).to.be.a("string"));
+      pm.test("Notas detectadas", () => pm.expect(a.notes.length).to.be.at.least(1));
+      const peor = a.notes.reduce((x, y) => Math.abs(y.deviation_cents) > Math.abs(x.deviation_cents) ? y : x);
+      pm.collectionVariables.set("note_id", peor.id);
+      pm.collectionVariables.set("target_midi", Math.round(peor.detected_midi));
+      console.log(`Puntuación ${a.tuning_score} (${a.score_label}) · ${a.key_label} · nota a corregir ${peor.note_name} ${peor.deviation_cents.toFixed(1)} c`);
+    language: text/javascript
+order: 3000

@@ -42,6 +42,13 @@ class CorrectionRequestCreate(BaseModel):
         le=300,
         description="Duración de la transición suave al entrar, salir y pasar entre notas corregidas (ms).",
     )
+    engine: Literal["psola", "praat", "world"] | None = Field(
+        default=None,
+        description=(
+            "Motor de síntesis: psola (por defecto, rápido), praat (Praat/parselmouth) o world "
+            "(vocoder WORLD). Vacío = el configurado en el servidor. GET /corrections/engines lista los disponibles."
+        ),
+    )
 
     @model_validator(mode="after")
     def edits_or_auto(self) -> "CorrectionRequestCreate":
@@ -59,6 +66,11 @@ class CorrectionStartResponse(BaseModel):
     # con peticiones que salen de otro servicio de Render, así que el cliente (navegador o app)
     # debe hacerle un GET mientras el trabajo siga pendiente. None si no aplica.
     worker_wake_url: str | None = None
+
+
+class CorrectionEnginesResponse(BaseModel):
+    default: str
+    available: list[str]
 
 
 class ProcessedVersionResponse(BaseModel):

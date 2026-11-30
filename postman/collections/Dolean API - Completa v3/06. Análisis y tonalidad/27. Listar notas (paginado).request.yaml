@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{api_url}}/analyses/{{analysis_id}}/notes?limit=50&offset=0"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.test("Paginado", () => pm.expect(pm.response.json().items).to.be.a("array"));
+    language: text/javascript
+order: 4000

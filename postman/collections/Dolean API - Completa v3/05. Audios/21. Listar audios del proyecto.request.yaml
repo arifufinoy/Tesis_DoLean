@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{api_url}}/projects/{{project_id}}/audio-files"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      pm.test("Incluye el audio", () => pm.expect(pm.response.json().items.map(x => x.id)).to.include(pm.collectionVariables.get("audio_file_id")));
+    language: text/javascript
+order: 2000

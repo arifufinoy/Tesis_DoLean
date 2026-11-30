@@ -1,0 +1,20 @@
+$kind: http-request
+description: "NUEVO. Lista los motores instalados (praat, psola, world) y el predeterminado del servidor (praat; psola si Praat no está instalado)."
+url: "{{api_url}}/corrections/engines"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      if (pm.response.code === 200) {
+        const e = pm.response.json();
+        pm.test("psola siempre disponible", () => pm.expect(e.available).to.include("psola"));
+        pm.collectionVariables.set("default_engine", e.default);
+        console.log("Motores:", e.available.join(", "), "· por defecto:", e.default);
+      }
+    language: text/javascript
+order: 4000

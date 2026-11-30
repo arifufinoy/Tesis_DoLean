@@ -1,0 +1,15 @@
+$kind: http-request
+description: "Borra trabajos atascados, tokens vencidos, versiones antiguas y archivos huérfanos. Solo rol admin (403 para el resto)."
+url: "{{api_url}}/admin/maintenance/cleanup?include_storage=true"
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200 o 403", () => pm.expect(pm.response.code).to.be.oneOf([200, 403]));
+      if (pm.response.code === 403) console.log("Solo administradores: 403 esperado con una cuenta normal.");
+    language: text/javascript
+order: 1000

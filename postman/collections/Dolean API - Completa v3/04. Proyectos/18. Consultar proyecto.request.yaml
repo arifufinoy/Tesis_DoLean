@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{api_url}}/projects/{{project_id}}"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+    language: text/javascript
+order: 3000

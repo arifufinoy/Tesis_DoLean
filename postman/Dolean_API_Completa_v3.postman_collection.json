@@ -1,0 +1,2581 @@
+{
+  "info": {
+    "_postman_id": "56ff9c4c-e9e6-5004-bfc5-395115cc6fb8",
+    "name": "Dolean API - Completa v3",
+    "description": "Colección completa del backend DoLean (estado de noviembre de 2026).\n\nCubre los 40 endpoints: sistema, registro con verificación por correo, sesión, perfil,\nalmacenamiento, proyectos, audios, análisis (puntuación, tonalidad, notas), corrección\n(manual, automática por escala y los motores psola / praat / world), versiones, progreso,\nadministración, recuperación de contraseña y errores esperados.\n\nCómo ejecutarla:\n1. Deja `email` vacío para que se cree una cuenta de prueba en mailinator.com (la consola\n   muestra el enlace del buzón público) o escribe el correo y la contraseña de una cuenta tuya.\n2. Ejecuta la carpeta 01 hasta «Reenviar código»; abre el correo, copia el código de 6 dígitos\n   en la variable `verification_code` y sigue desde «Verificar correo con código».\n   Con una cuenta ya verificada, los pasos de verificación se saltan solos.\n3. El resto corre de corrido con el Runner. Los trabajos (análisis y corrección) se esperan\n   repitiendo la consulta hasta que terminan.\n4. En la carpeta 10 los pasos con código o enlace del correo se saltan si `reset_code` /\n   `reset_token` están vacíos.\n\nNovedades respecto a las colecciones anteriores: verificación de correo, reenvío y bloqueo,\nrecuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,\ntonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores\nde síntesis (GET /corrections/engines y campo `engine`; Praat es el predeterminado y PSOLA\nel respaldo), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00. Sistema",
+      "item": [
+        {
+          "name": "01. Health (raíz)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/health",
+            "description": "La primera llamada puede tardar ~1 min: el plan gratuito de Render duerme la API.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "02. Ready (raíz)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"status ready\", () => pm.expect(r.status).to.eql(\"ready\"));",
+                  "pm.test(\"Base de datos, almacenamiento y Redis\", () => { pm.expect(r.checks).to.have.property(\"postgresql\"); pm.expect(r.checks).to.have.property(\"minio\"); pm.expect(r.checks).to.have.property(\"redis\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/ready",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "03. Health API v1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/health",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "04. Ready API v1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"status ready\", () => pm.expect(r.status).to.eql(\"ready\"));",
+                  "pm.test(\"Base de datos, almacenamiento y Redis\", () => { pm.expect(r.checks).to.have.property(\"postgresql\"); pm.expect(r.checks).to.have.property(\"minio\"); pm.expect(r.checks).to.have.property(\"redis\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/ready",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01. Registro y verificación",
+      "item": [
+        {
+          "name": "05. Registrar usuario",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"email\")) {",
+                  "  const box = `dolean-qa-${Date.now()}`;",
+                  "  pm.collectionVariables.set(\"email\", `${box}@mailinator.com`);",
+                  "  console.log(`Buzón público: https://www.mailinator.com/v4/public/inboxes.jsp?to=${box}`);",
+                  "}",
+                  "if (!pm.collectionVariables.get(\"password\")) pm.collectionVariables.set(\"password\", \"Seguro2026!\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 201 o 409\", () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));",
+                  "if (pm.response.code === 201) {",
+                  "  const u = pm.response.json();",
+                  "  pm.test(\"Requiere verificación\", () => pm.expect(u.verification_required).to.eql(true));",
+                  "  pm.collectionVariables.set(\"user_id\", u.id);",
+                  "} else {",
+                  "  pm.test(\"Código de error email_taken\", () => pm.expect(pm.response.json().error.code).to.eql(\"email_taken\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/register",
+            "description": "Crea la cuenta y envía un código de 6 dígitos y un enlace al correo. 409 `email_taken` si ya existe.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"display_name\": \"QA Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "06. Iniciar sesión sin verificar (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200 o 403\", () => pm.expect(pm.response.code).to.be.oneOf([200, 403]));",
+                  "if (pm.response.code === 403) {",
+                  "  pm.test(\"Código de error email_not_verified\", () => pm.expect(pm.response.json().error.code).to.eql(\"email_not_verified\"));",
+                  "} else {",
+                  "  console.log(\"La cuenta ya estaba verificada: se guardan los tokens.\");",
+                  "  const t = pm.response.json();",
+                  "  pm.test(\"Devuelve tokens\", () => { pm.expect(t.access_token).to.be.a(\"string\"); pm.expect(t.refresh_token).to.be.a(\"string\"); });",
+                  "  pm.collectionVariables.set(\"access_token\", t.access_token);",
+                  "  pm.collectionVariables.set(\"refresh_token\", t.refresh_token);",
+                  "  }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/login",
+            "description": "Una cuenta sin verificar recibe 403 `email_not_verified`. Si ya está verificada, inicia sesión.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "07. Reenviar código de verificación",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202\", () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/resend-verification",
+            "description": "Respuesta genérica (no revela si el correo existe). Máximo un envío por minuto.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08. Verificar correo con código",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"verification_code\")) {",
+                  "  console.log(\"Se omite: copia el código del correo en la variable verification_code.\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Devuelve tokens\", () => { pm.expect(t.access_token).to.be.a(\"string\"); pm.expect(t.refresh_token).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"access_token\", t.access_token);",
+                  "pm.collectionVariables.set(\"refresh_token\", t.refresh_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/verify-email",
+            "description": "Verifica la cuenta e inicia sesión. Errores: 400 `invalid_code`, 409 `email_already_verified`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"code\": \"{{verification_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "09. Verificar correo con enlace (token)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"verification_token\")) {",
+                  "  console.log(\"Se omite: pega el token del enlace del correo en verification_token (alternativa al código).\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200 o 409\", () => pm.expect(pm.response.code).to.be.oneOf([200, 409]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/verify-email",
+            "description": "Alternativa al código: el parámetro `token` del enlace del correo.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{verification_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Sesión",
+      "item": [
+        {
+          "name": "10. Iniciar sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Devuelve tokens\", () => { pm.expect(t.access_token).to.be.a(\"string\"); pm.expect(t.refresh_token).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"access_token\", t.access_token);",
+                  "pm.collectionVariables.set(\"refresh_token\", t.refresh_token);",
+                  "pm.test(\"Token de acceso de 15 min\", () => pm.expect(t.expires_in).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/login",
+            "description": "Errores: 401 `invalid_credentials`, 403 `email_not_verified` / `account_disabled`, 429 `account_locked` (con Retry-After).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "11. Renovar sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const anterior = pm.collectionVariables.get(\"refresh_token\");",
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Devuelve tokens\", () => { pm.expect(t.access_token).to.be.a(\"string\"); pm.expect(t.refresh_token).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"access_token\", t.access_token);",
+                  "pm.collectionVariables.set(\"refresh_token\", t.refresh_token);",
+                  "pm.test(\"Rota el refresh token\", () => pm.expect(t.refresh_token).to.not.eql(anterior));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/refresh",
+            "description": "Rotación: el refresh token anterior queda revocado.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Perfil y cuenta",
+      "item": [
+        {
+          "name": "12. Consultar perfil",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const me = pm.response.json();",
+                  "pm.test(\"Correo verificado\", () => pm.expect(me.email_verified).to.eql(true));",
+                  "pm.collectionVariables.set(\"user_id\", me.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/users/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "13. Actualizar perfil",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Nombre actualizado\", () => pm.expect(pm.response.json().display_name).to.eql(\"QA Postman\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/users/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"display_name\": \"QA Postman\",\n  \"bio\": \"Cuenta de prueba de la colección\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "14. Espacio usado y cuota",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Cuota de 300 MB\", () => pm.expect(s.quota_bytes).to.eql(314572800));",
+                  "pm.test(\"Campos de uso\", () => { pm.expect(s).to.have.property(\"used_bytes\"); pm.expect(s).to.have.property(\"percent\"); pm.expect(s).to.have.property(\"versions\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/users/me/storage",
+            "description": "Cuota por usuario (300 MB): audios originales, normalizados y versiones corregidas.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "15. Motores de corrección disponibles",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const e = pm.response.json();",
+                  "  pm.test(\"psola siempre disponible\", () => pm.expect(e.available).to.include(\"psola\"));",
+                  "  pm.collectionVariables.set(\"default_engine\", e.default);",
+                  "  console.log(\"Motores:\", e.available.join(\", \"), \"· por defecto:\", e.default);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/corrections/engines",
+            "description": "NUEVO. Lista los motores instalados (praat, psola, world) y el predeterminado del servidor (praat; psola si Praat no está instalado).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Proyectos",
+      "item": [
+        {
+          "name": "16. Crear proyecto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"project_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/projects",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Proyecto Postman\",\n  \"description\": \"Creado por la colección v3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "17. Listar proyectos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test(\"Paginado\", () => { pm.expect(p.items).to.be.a(\"array\"); pm.expect(p.total).to.be.at.least(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/projects?limit=20&offset=0",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "18. Consultar proyecto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/projects/{{project_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "19. Actualizar proyecto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Nombre editado\", () => pm.expect(pm.response.json().name).to.eql(\"Proyecto Postman (editado)\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/projects/{{project_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Proyecto Postman (editado)\",\n  \"description\": \"Descripción actualizada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Audios",
+      "item": [
+        {
+          "name": "20. Cargar audio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 201\", () => pm.response.to.have.status(201));",
+                  "const a = pm.response.json();",
+                  "pm.collectionVariables.set(\"audio_file_id\", a.id);",
+                  "pm.test(\"Duración y frecuencia\", () => { pm.expect(a.duration_seconds).to.be.above(0); pm.expect(a.sample_rate).to.be.above(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{api_url}}/projects/{{project_id}}/audio-files",
+            "description": "multipart, campo `upload`: WAV o MP3, hasta 50 MB y 3 minutos. 413 `storage_quota_exceeded` si se supera la cuota. El análisis se precalcula al subir. Archivo de ejemplo: artifacts/audio-fixtures/melodia_desafinada.wav.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "upload",
+                  "type": "file",
+                  "src": "C:\\Users\\Hola\\Desktop\\Semestre\\Tesis\\Dolean\\artifacts\\audio-fixtures\\melodia_desafinada.wav"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "21. Listar audios del proyecto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Incluye el audio\", () => pm.expect(pm.response.json().items.map(x => x.id)).to.include(pm.collectionVariables.get(\"audio_file_id\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/projects/{{project_id}}/audio-files",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "22. Consultar audio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "23. Descargar audio original",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Es audio\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"audio\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/download",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Análisis y tonalidad",
+      "item": [
+        {
+          "name": "24. Solicitar análisis",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202\", () => pm.response.to.have.status(202));",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set(\"analysis_id\", s.analysis_id);",
+                  "pm.collectionVariables.set(\"job_id\", s.job_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/analyses",
+            "description": "YIN en la API (segundos). 409 si ya hay un análisis en curso para el audio.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "25. Esperar análisis",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Análisis: sin error\", () => pm.expect(j.status).to.not.eql(\"failed\"));",
+                  "const n = Number(pm.collectionVariables.get(\"poll_count\") || 0);",
+                  "if ([\"pending\", \"processing\"].includes(j.status) && n < 60) {",
+                  "  pm.collectionVariables.set(\"poll_count\", n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"poll_count\", 0);",
+                  "  pm.test(\"Análisis: completado\", () => pm.expect(j.status).to.eql(\"completed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/jobs/{{job_id}}",
+            "description": "Repite la consulta hasta `completed` o `failed`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "26. Consultar análisis",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const a = pm.response.json();",
+                  "pm.test(\"Completado con puntuación\", () => { pm.expect(a.status).to.eql(\"completed\"); pm.expect(a.tuning_score).to.be.a(\"number\"); pm.expect(a.score_label).to.be.a(\"string\"); });",
+                  "pm.test(\"Tonalidad detectada\", () => pm.expect(a.key_label).to.be.a(\"string\"));",
+                  "pm.test(\"Notas detectadas\", () => pm.expect(a.notes.length).to.be.at.least(1));",
+                  "const peor = a.notes.reduce((x, y) => Math.abs(y.deviation_cents) > Math.abs(x.deviation_cents) ? y : x);",
+                  "pm.collectionVariables.set(\"note_id\", peor.id);",
+                  "pm.collectionVariables.set(\"target_midi\", Math.round(peor.detected_midi));",
+                  "console.log(`Puntuación ${a.tuning_score} (${a.score_label}) · ${a.key_label} · nota a corregir ${peor.note_name} ${peor.deviation_cents.toFixed(1)} c`);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/analyses/{{analysis_id}}",
+            "description": "Puntuación 0–100 (100 hasta 10 cents, 0 desde 50), desviación media, notas afinadas, tonalidad y notas con su desvío. `detected_midi` trae decimales (altura real).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "27. Listar notas (paginado)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Paginado\", () => pm.expect(pm.response.json().items).to.be.a(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/analyses/{{analysis_id}}/notes?limit=50&offset=0",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "28. Tonalidad y sugerencias: detectada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const k = pm.response.json();",
+                  "pm.test(\"Sugerencias por nota\", () => pm.expect(k.suggestions).to.be.a(\"array\"));",
+                  "pm.test(\"Histograma de 12 clases\", () => pm.expect(k.histogram.length).to.eql(12));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/analyses/{{analysis_id}}/key?scale=detected",
+            "description": "Tonalidad (Krumhansl–Schmuckler) y nota objetivo sugerida por nota según la escala.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "29. Tonalidad y sugerencias: cromática",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const k = pm.response.json();",
+                  "pm.test(\"Sugerencias por nota\", () => pm.expect(k.suggestions).to.be.a(\"array\"));",
+                  "pm.test(\"Sin escala aplicada\", () => pm.expect(k.used).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/analyses/{{analysis_id}}/key?scale=chromatic",
+            "description": "Tonalidad (Krumhansl–Schmuckler) y nota objetivo sugerida por nota según la escala.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "30. Tonalidad y sugerencias: personalizada (Re mayor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const k = pm.response.json();",
+                  "pm.test(\"Sugerencias por nota\", () => pm.expect(k.suggestions).to.be.a(\"array\"));",
+                  "pm.test(\"Escala Re mayor\", () => pm.expect(k.used.scale).to.include(\"F#\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/analyses/{{analysis_id}}/key?scale=custom&tonic=D&mode=major",
+            "description": "Tonalidad (Krumhansl–Schmuckler) y nota objetivo sugerida por nota según la escala.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Corrección y motores",
+      "item": [
+        {
+          "name": "31. Corrección manual (una nota)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202\", () => pm.response.to.have.status(202));",
+                  "pm.collectionVariables.set(\"correction_job_id\", pm.response.json().job_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
+            "description": "Lleva la nota más desafinada a su semitono. `strength` 0–1 (parte de la desviación que se corrige) y `transition_ms` 0–300.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_id\": \"{{analysis_id}}\",\n  \"edits\": [\n    {\n      \"note_id\": \"{{note_id}}\",\n      \"target_midi\": {{target_midi}}\n    }\n  ],\n  \"output_format\": \"wav\",\n  \"strength\": 1,\n  \"transition_ms\": 60\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "32. Esperar: corrección manual",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"correction_job_id\")) {",
+                  "  console.log(\"Se omite: no hay trabajo de corrección.\");",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"corrección manual: sin error\", () => pm.expect(j.status).to.not.eql(\"failed\"));",
+                  "const n = Number(pm.collectionVariables.get(\"poll_count\") || 0);",
+                  "if ([\"pending\", \"processing\"].includes(j.status) && n < 60) {",
+                  "  pm.collectionVariables.set(\"poll_count\", n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"poll_count\", 0);",
+                  "  pm.test(\"corrección manual: completado\", () => pm.expect(j.status).to.eql(\"completed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/jobs/{{correction_job_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "33. Corrección automática (escala detectada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202\", () => pm.response.to.have.status(202));",
+                  "pm.collectionVariables.set(\"correction_job_id\", pm.response.json().job_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
+            "description": "Todas las notas a la nota más cercana de la escala detectada; ignora desvíos menores a `min_shift_cents`. Sin `engine` usa el motor predeterminado (Praat).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_id\": \"{{analysis_id}}\",\n  \"auto\": {\n    \"scale\": \"detected\",\n    \"min_shift_cents\": 10\n  },\n  \"output_format\": \"wav\",\n  \"strength\": 0.9,\n  \"transition_ms\": 80\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "34. Esperar: corrección automática",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"correction_job_id\")) {",
+                  "  console.log(\"Se omite: no hay trabajo de corrección.\");",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"corrección automática: sin error\", () => pm.expect(j.status).to.not.eql(\"failed\"));",
+                  "const n = Number(pm.collectionVariables.get(\"poll_count\") || 0);",
+                  "if ([\"pending\", \"processing\"].includes(j.status) && n < 60) {",
+                  "  pm.collectionVariables.set(\"poll_count\", n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"poll_count\", 0);",
+                  "  pm.test(\"corrección automática: completado\", () => pm.expect(j.status).to.eql(\"completed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/jobs/{{correction_job_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "35. Corrección con motor Praat",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202 o 422\", () => pm.expect(pm.response.code).to.be.oneOf([202, 422]));",
+                  "if (pm.response.code === 422) {",
+                  "  pm.test(\"Código de error engine_unavailable\", () => pm.expect(pm.response.json().error.code).to.eql(\"engine_unavailable\"));",
+                  "  console.log(\"Motor no instalado en el servidor: se omite la espera.\");",
+                  "  pm.collectionVariables.set(\"correction_job_id\", \"\");",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"correction_job_id\", pm.response.json().job_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
+            "description": "NUEVO. Campo `engine`: praat (predeterminado), psola o world. 422 `engine_unavailable` si el servidor no lo tiene instalado.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_id\": \"{{analysis_id}}\",\n  \"auto\": {\n    \"scale\": \"custom\",\n    \"tonic\": \"D\",\n    \"mode\": \"major\",\n    \"min_shift_cents\": 10\n  },\n  \"output_format\": \"wav\",\n  \"engine\": \"praat\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "36. Esperar: motor Praat",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"correction_job_id\")) {",
+                  "  console.log(\"Se omite: no hay trabajo de corrección.\");",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"motor Praat: sin error\", () => pm.expect(j.status).to.not.eql(\"failed\"));",
+                  "const n = Number(pm.collectionVariables.get(\"poll_count\") || 0);",
+                  "if ([\"pending\", \"processing\"].includes(j.status) && n < 60) {",
+                  "  pm.collectionVariables.set(\"poll_count\", n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"poll_count\", 0);",
+                  "  pm.test(\"motor Praat: completado\", () => pm.expect(j.status).to.eql(\"completed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/jobs/{{correction_job_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "37. Corrección con motor WORLD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202 o 422\", () => pm.expect(pm.response.code).to.be.oneOf([202, 422]));",
+                  "if (pm.response.code === 422) {",
+                  "  pm.test(\"Código de error engine_unavailable\", () => pm.expect(pm.response.json().error.code).to.eql(\"engine_unavailable\"));",
+                  "  console.log(\"Motor no instalado en el servidor: se omite la espera.\");",
+                  "  pm.collectionVariables.set(\"correction_job_id\", \"\");",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"correction_job_id\", pm.response.json().job_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
+            "description": "NUEVO. Vocoder WORLD; más lento (unas 10 veces PSOLA).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_id\": \"{{analysis_id}}\",\n  \"auto\": {\n    \"scale\": \"chromatic\",\n    \"min_shift_cents\": 10\n  },\n  \"output_format\": \"wav\",\n  \"engine\": \"world\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "38. Esperar: motor WORLD",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"correction_job_id\")) {",
+                  "  console.log(\"Se omite: no hay trabajo de corrección.\");",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"motor WORLD: sin error\", () => pm.expect(j.status).to.not.eql(\"failed\"));",
+                  "const n = Number(pm.collectionVariables.get(\"poll_count\") || 0);",
+                  "if ([\"pending\", \"processing\"].includes(j.status) && n < 60) {",
+                  "  pm.collectionVariables.set(\"poll_count\", n + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"poll_count\", 0);",
+                  "  pm.test(\"motor WORLD: completado\", () => pm.expect(j.status).to.eql(\"completed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/jobs/{{correction_job_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "39. Listar versiones corregidas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.response.json();",
+                  "pm.test(\"Al menos dos versiones\", () => pm.expect(v.length).to.be.at.least(2));",
+                  "pm.collectionVariables.set(\"version_id\", v[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/versions",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "40. Consultar versión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/versions/{{version_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "41. Descargar versión corregida",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"WAV\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"audio/wav\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/versions/{{version_id}}/download",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "08. Progreso",
+      "item": [
+        {
+          "name": "42. Historial de progreso",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test(\"Resumen, semanas e items\", () => { pm.expect(p.summary.recordings).to.be.at.least(1); pm.expect(p.weekly).to.be.a(\"array\"); pm.expect(p.items).to.be.a(\"array\"); });",
+                  "pm.test(\"Tendencia válida\", () => pm.expect(p.summary.trend).to.be.oneOf([\"mejorando\", \"estable\", \"empeorando\", \"sin_datos\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/users/me/progress",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "43. Progreso por proyecto (30 días)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Solo el proyecto\", () => pm.response.json().items.forEach(i => pm.expect(i.project_id).to.eql(pm.collectionVariables.get(\"project_id\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/users/me/progress?project_id={{project_id}}&days=30&limit=20",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "09. Administración",
+      "item": [
+        {
+          "name": "44. Limpieza de mantenimiento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200 o 403\", () => pm.expect(pm.response.code).to.be.oneOf([200, 403]));",
+                  "if (pm.response.code === 403) console.log(\"Solo administradores: 403 esperado con una cuenta normal.\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{api_url}}/admin/maintenance/cleanup?include_storage=true",
+            "description": "Borra trabajos atascados, tokens vencidos, versiones antiguas y archivos huérfanos. Solo rol admin (403 para el resto).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. Contraseña y recuperación",
+      "item": [
+        {
+          "name": "45. Cambiar contraseña",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 204\", () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.set(\"password\", pm.collectionVariables.get(\"new_password\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/users/me/password",
+            "description": "Cierra las demás sesiones (revoca los refresh tokens) y avisa por correo.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"{{new_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "46. Iniciar sesión con la nueva contraseña",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Devuelve tokens\", () => { pm.expect(t.access_token).to.be.a(\"string\"); pm.expect(t.refresh_token).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"access_token\", t.access_token);",
+                  "pm.collectionVariables.set(\"refresh_token\", t.refresh_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "47. Olvidé mi contraseña",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 202\", () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/forgot-password",
+            "description": "Envía un código de 6 dígitos y un enlace (30 min). Respuesta genérica.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "48. Comprobar código de recuperación",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"reset_code\")) {",
+                  "  console.log(\"Se omite: copia el código del correo de recuperación en reset_code.\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Código válido\", () => pm.expect(pm.response.json().valid).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/verify-reset-code",
+            "description": "No consume el código. 400 `invalid_code` si no es válido.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"code\": \"{{reset_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "49. Restablecer con código",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"reset_code\")) {",
+                  "  console.log(\"Se omite: sin código de recuperación.\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"password\", pm.collectionVariables.get(\"reset_password\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/reset-password",
+            "description": "Cierra todas las sesiones; deja la cuenta verificada y desbloqueada.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"code\": \"{{reset_code}}\",\n  \"new_password\": \"{{reset_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "50. Restablecer con enlace (token)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"reset_token\")) {",
+                  "  console.log(\"Se omite: sin token del enlace de recuperación.\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"password\", pm.collectionVariables.get(\"reset_password\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/reset-password",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{reset_token}}\",\n  \"new_password\": \"{{reset_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "51. Iniciar sesión tras restablecer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 200\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Devuelve tokens\", () => { pm.expect(t.access_token).to.be.a(\"string\"); pm.expect(t.refresh_token).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"access_token\", t.access_token);",
+                  "pm.collectionVariables.set(\"refresh_token\", t.refresh_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. Errores esperados",
+      "item": [
+        {
+          "name": "52. Contraseña incorrecta (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Código de error invalid_credentials\", () => pm.expect(pm.response.json().error.code).to.eql(\"invalid_credentials\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"Incorrecta123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "53. Correo ya registrado (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Código de error email_taken\", () => pm.expect(pm.response.json().error.code).to.eql(\"email_taken\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/register",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"OtraClave2026!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "54. Proyecto inexistente (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Código de error http_404\", () => pm.expect(pm.response.json().error.code).to.eql(\"http_404\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/projects/00000000-0000-4000-8000-000000000000",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "55. Sin token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{api_url}}/users/me",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "56. Datos inválidos (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Código de error validation_error\", () => pm.expect(pm.response.json().error.code).to.eql(\"validation_error\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/projects",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "57. Nada que corregir (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Código de error nothing_to_correct\", () => pm.expect(pm.response.json().error.code).to.eql(\"nothing_to_correct\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_id\": \"{{analysis_id}}\",\n  \"auto\": {\n    \"scale\": \"chromatic\",\n    \"min_shift_cents\": 100\n  },\n  \"output_format\": \"wav\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "58. Motor desconocido (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Código de error validation_error\", () => pm.expect(pm.response.json().error.code).to.eql(\"validation_error\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"analysis_id\": \"{{analysis_id}}\",\n  \"auto\": {\n    \"scale\": \"detected\"\n  },\n  \"engine\": \"autotune\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "12. Limpieza y cierre",
+      "item": [
+        {
+          "name": "59. Eliminar audio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{api_url}}/audio-files/{{audio_file_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "60. Eliminar proyecto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{api_url}}/projects/{{project_id}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "61. Cerrar sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/logout",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "62. Cerrar sesión en todos los dispositivos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{api_url}}/auth/logout-all",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "63. Refresh revocado (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Estado 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{api_url}}/auth/refresh",
+            "description": "Tras cerrar sesión, el refresh token ya no sirve.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://dolean-api.onrender.com"
+    },
+    {
+      "key": "api_url",
+      "value": "{{base_url}}/api/v1"
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "new_password",
+      "value": "NuevaClave2026!"
+    },
+    {
+      "key": "reset_password",
+      "value": "Restablecida2026!"
+    },
+    {
+      "key": "verification_code",
+      "value": ""
+    },
+    {
+      "key": "verification_token",
+      "value": ""
+    },
+    {
+      "key": "reset_code",
+      "value": ""
+    },
+    {
+      "key": "reset_token",
+      "value": ""
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "refresh_token",
+      "value": ""
+    },
+    {
+      "key": "user_id",
+      "value": ""
+    },
+    {
+      "key": "project_id",
+      "value": ""
+    },
+    {
+      "key": "audio_file_id",
+      "value": ""
+    },
+    {
+      "key": "analysis_id",
+      "value": ""
+    },
+    {
+      "key": "job_id",
+      "value": ""
+    },
+    {
+      "key": "note_id",
+      "value": ""
+    },
+    {
+      "key": "target_midi",
+      "value": ""
+    },
+    {
+      "key": "correction_job_id",
+      "value": ""
+    },
+    {
+      "key": "version_id",
+      "value": ""
+    },
+    {
+      "key": "default_engine",
+      "value": "psola"
+    },
+    {
+      "key": "poll_count",
+      "value": "0"
+    }
+  ]
+}

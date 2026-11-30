@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{api_url}}/projects/00000000-0000-4000-8000-000000000000"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 404", () => pm.response.to.have.status(404));
+      pm.test("Código de error http_404", () => pm.expect(pm.response.json().error.code).to.eql("http_404"));
+    language: text/javascript
+order: 3000

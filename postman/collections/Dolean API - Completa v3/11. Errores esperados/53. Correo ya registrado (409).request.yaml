@@ -1,0 +1,21 @@
+$kind: http-request
+url: "{{api_url}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{email}}",
+      "password": "OtraClave2026!"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 409", () => pm.response.to.have.status(409));
+      pm.test("Código de error email_taken", () => pm.expect(pm.response.json().error.code).to.eql("email_taken"));
+    language: text/javascript
+order: 2000

@@ -1,0 +1,17 @@
+$kind: http-request
+description: "Cuota por usuario (300 MB): audios originales, normalizados y versiones corregidas."
+url: "{{api_url}}/users/me/storage"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Estado 200", () => pm.response.to.have.status(200));
+      const s = pm.response.json();
+      pm.test("Cuota de 300 MB", () => pm.expect(s.quota_bytes).to.eql(314572800));
+      pm.test("Campos de uso", () => { pm.expect(s).to.have.property("used_bytes"); pm.expect(s).to.have.property("percent"); pm.expect(s).to.have.property("versions"); });
+    language: text/javascript
+order: 3000
