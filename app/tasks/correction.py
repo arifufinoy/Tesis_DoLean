@@ -47,6 +47,7 @@ def run_correction(correction_id: str, job_id: str) -> None:
                 download_file(key, source)
                 audio_cache.store(key, source)
             output = Path(directory) / "corrected.wav"
+            quality: dict = {}
             correct_segments(
                 source,
                 output,
@@ -57,7 +58,11 @@ def run_correction(correction_id: str, job_id: str) -> None:
                 min_note_ms=AUTO_MIN_NOTE_MS if parameters.get("mode") == "auto" else 0.0,
                 retune_speed_ms=parameters.get("retune_speed_ms"),
                 humanize=float(parameters.get("humanize") or 0.0),
+                report=quality,
             )
+            # Verificación de la corrección (error final por nota); se reasigna el dict para que
+            # SQLAlchemy detecte el cambio en la columna JSON.
+            correction.parameters = {**parameters, "quality": quality}
             storage_key = f"projects/{source_audio.project_id}/versions/{uuid.uuid4()}.wav"
             put_file(output, storage_key, "audio/wav")
             version = ProcessedVersion(
@@ -73,11 +78,12 @@ def run_correction(correction_id: str, job_id: str) -> None:
         job.error_message = None
         db.commit()
         logger.info(
-            "Corrección %s (%s): %d notas en %.2f s, pico de memoria %.0f MB",
+            "Corrección %s (%s): %d notas en %.2f s, error final %s c, pico de memoria %.0f MB",
             correction_id,
             parameters.get("algorithm", settings.correction_algorithm),
             len(parameters["edits"]),
             time.perf_counter() - started,
+            correction.parameters.get("quality", {}).get("mean_abs_error_cents", "—"),
             peak_memory_mb(),
         )
     except Exception:

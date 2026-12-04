@@ -99,3 +99,7 @@ class ProcessedVersionResponse(BaseModel):
     content_type: str
     size_bytes: int | None
     created_at: datetime
+    quality: dict | None = Field(
+        default=None,
+        description="Verificación de la corrección: notes_measured, passes, mean_abs_error_cents (lo pedido vs lo obtenido), max_abs_error_cents y mean_abs_to_target_cents (distancia a la nota objetivo)",
+    )

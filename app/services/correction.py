@@ -24,6 +24,7 @@ def correct_segments(
     min_note_ms: float = 0.0,
     retune_speed_ms: float | None = None,
     humanize: float = 0.0,
+    report: dict | None = None,
 ) -> None:
     """Aplica los desplazamientos de tono validados y conserva el audio no seleccionado.
 
@@ -36,6 +37,8 @@ def correct_segments(
 
     ``retune_speed_ms`` y ``humanize``: corrección "musical" (ver app.dsp.psola.semitone_curve).
     Las notas seguidas con el mismo objetivo se unen siempre.
+
+    ``report`` (dict) recibe la verificación de la corrección: error final por nota en cents.
 
     ``min_note_ms``: las notas más cortas no se corrigen (sílabas de paso); la corrección
     automática usa ``AUTO_MIN_NOTE_MS``, la manual respeta todas las notas que eligió el usuario.
@@ -69,6 +72,7 @@ def correct_segments(
         "min_note_ms": min_note_ms,
         "retune_speed_ms": retune_speed_ms,
         "humanize": humanize,
+        "report": report,
     }
     try:
         corrected = correct_pitch(signal, sample_rate, pitch_edits, engine=engine, **options)

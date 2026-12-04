@@ -238,33 +238,37 @@ El proceso es el mismo para los tres motores:
 
 1. **Curva de semitonos** (resolución de 1 ms):
    - las notas seguidas con el mismo objetivo se **unen** (una nota larga partida por el análisis no da saltos);
-   - por defecto, un desplazamiento constante por nota, objetivo menos altura real, que conserva el vibrato;
+   - el desplazamiento de cada nota se **recalcula con la misma f0 que usa la síntesis** (objetivo menos la mediana medida en el tramo que se mueve), así el análisis y la corrección no discrepan;
+   - por defecto ("natural", `retune_speed_ms=null`) se sigue además la **deriva lenta** de la nota (constante de 300 ms) y se conserva el vibrato;
    - con `retune_speed_ms`, la corrección sigue la altura real con esa constante de tiempo (filtro sin retraso). Ignora glides de más de 0,6 semitonos y vuelve a ser constante en los primeros y últimos 60 ms de la nota;
    - con `humanize`, cada desvío se multiplica por un peso suave: ~0 en desvíos de unos 10 cents con `humanize=1`, ~1 desde 50 cents;
    - se multiplica por `strength` y se suaviza con `transition_ms`;
-   - el **ataque** (los primeros 40 ms de cada nota) no se toca;
+   - el **ataque** no se toca solo en correcciones pequeñas: termina cuando la altura se estabiliza (máximo 40 ms). En cambios de 1 semitono o más no hay ataque y la rampa de transición cae en la consonante o el silencio previo, para que la vocal empiece ya en la nota nueva (sin "subir" desde la original);
    - en modo automático, las notas de menos de 100 ms se dejan igual.
 2. **f0 continua**: YIN cada 5,8 ms, con corrección de saltos de octava. Se rellenan huecos sordos de hasta 30 ms y se descartan las detecciones sonoras de menos de 35 ms.
 3. **Síntesis** de la parte sonora con el motor elegido:
    - **praat**: "Manipulation" de Praat (PSOLA con detección de pulsos glotales). Procesa bloques de 10 s. Fue el predeterminado unos días, pero en uso real sonó menos fluido que psola.
    - **psola** (predeterminado):
      - TD-PSOLA propio;
-     - las marcas de pitch se encadenan por **similitud de forma de onda**, lo que elimina el jitter "robótico";
-     - normalización del solapamiento con envolvente suavizada y piso (sin chasquidos).
+     - las marcas de pitch se anclan en el punto de mayor energía del ciclo y se encadenan por **similitud de forma de onda**, con **precisión fraccional** (interpolación parabólica). Redondear a muestras enteras daba ~8 cents de temblor por ciclo a 440 Hz;
+     - los granos se colocan en posiciones fraccionales (interpolación cúbica) y **mezclan los dos ciclos vecinos**: al subir el tono no se repite el mismo ciclo (zumbido metálico) y al bajarlo no hay saltos;
+     - la **parte no periódica** (soplo, por encima de 1,5 kHz) se separa con el promedio de los 4 ciclos vecinos y se conserva original; solo se mueven los armónicos. Si no, el aire se vuelve periódico y suena "robótico";
+     - normalización exacta del solapamiento con piso (sin modulación de amplitud ni chasquidos).
+4. **Verificación**: se vuelve a medir la altura del resultado. Si una nota quedó a más de 2 cents de lo pedido, se re-sintetiza una vez (solo esa zona, desde el original) compensando el resto. El informe queda en `correction_requests.parameters.quality` y la API lo devuelve en `GET /versions/{id}` y `GET /audio-files/{id}/versions` como `quality`: `notes_measured`, `notes_unverified` (el detector no pudo medirlas), `passes`, `mean_abs_error_cents` y `max_abs_error_cents` (lo pedido contra lo obtenido) y `mean_abs_to_target_cents` (distancia a la nota objetivo).
    - **world**: vocoder WORLD (envolvente espectral y aperiodicidad) sobre la f0 limpia de DoLean. Procesa bloques de 8 s para acotar la memoria.
-4. **Mezcla**:
+5. **Mezcla**:
    - consonantes, respiraciones y silencios se copian del **original**;
    - la máscara combina YIN con un detector fino de cruces por cero de 4 ms;
    - fundidos de 8 ms con la voz procesada y de 30 ms en los bordes de cada zona;
    - el audio no editado queda idéntico.
-5. **Limitador suave** solo en los picos que pasan de 0,95, sin bajar el volumen general.
+6. **Limitador suave** solo en los picos que pasan de 0,95, sin bajar el volumen general.
 
 Coste medido en local con voz real, por cada 3 minutos de audio:
 
 | Motor | Tiempo | Memoria extra |
 |---|---|---|
 | praat | ~7 s | ~130 MB (80 MB son la librería de Praat, que se carga en la primera corrección) |
-| psola | ~2 s | ~60 MB |
+| psola | ~6–9 s (antes ~2 s; la separación del soplo y la verificación cuestan) | ~120 MB |
 | world | ~22 s | parecida a PSOLA, por procesar en bloques |
 
 Corrección musical medida con vocadito (motor PSOLA, notas de 250 ms o más):
@@ -276,6 +280,18 @@ Corrección musical medida con vocadito (motor PSOLA, notas de 250 ms o más):
 | `retune_speed_ms=80` | 2,9 c | 66 % | 97 % |
 | `retune_speed_ms=20` | 2,3 c | 76 % | 84 % |
 | `humanize=0.5` | 5,7 c (corrige menos a propósito) | 58 % | 100 % |
+
+Mejoras de diciembre de 2026 (psola, 12 grabaciones de vocadito y voz sintética con soplo):
+
+| Medida | Antes | Ahora |
+|---|---|---|
+| Error final por nota, corrección al semitono más cercano | 3,4 c | 2,6 c |
+| Error final por nota, todas las notas +3 semitonos | 3,3 c | 2,6 c |
+| Error de la síntesis (lo pedido contra lo obtenido) | — | 0,7–1,6 c |
+| Ruido entre armónicos al bajar 4 semitonos | +12,8 dB | +4,3 dB |
+| Soplo al subir 3 semitonos (sin separarlo se pierde) | 0 dB | 0 dB |
+| Variación espectral añadida (aspereza), +3 semitonos | +2,5 % | −0,9 % |
+| Altura al empezar una nota subida 3 semitonos tras una consonante | se quedaba en la nota original | ya en la nota nueva |
 
 Todo el proceso trabaja en float32 y arma las máscaras trama a trama, para no pasar de los 512 MB del plan gratuito.
 

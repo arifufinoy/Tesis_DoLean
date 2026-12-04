@@ -6,7 +6,8 @@ transitorios (sonido metálico/robótico) y, al pegar cada nota sin transición,
 
 TD-PSOLA (Pitch-Synchronous Overlap-Add) trabaja en el tiempo, periodo a periodo:
 
-1. Se estima la f0 (YIN) y se colocan **marcas de pitch** sobre los picos de cada ciclo glotal.
+1. Se estima la f0 (YIN) y se colocan **marcas de pitch** en el punto de mayor energía de cada
+   ciclo glotal, encadenadas por similitud de forma de onda.
 2. Cada marca define un "grano" de dos periodos con ventana de Hann. Los granos conservan la
    envolvente espectral, así que **el timbre (formantes) de la voz no cambia**.
 3. Los granos se vuelven a sumar con un espaciado ``periodo / ratio``: más juntos sube el tono,
@@ -14,13 +15,29 @@ TD-PSOLA (Pitch-Synchronous Overlap-Add) trabaja en el tiempo, periodo a periodo
 
 Para que suene natural:
 
-* La corrección es un **desplazamiento constante por nota** (target − mediana detectada): el
-  vibrato y las microvariaciones del cantante se conservan; no se "aplana" la voz.
+* La corrección es un **desplazamiento por nota** (target − mediana medida con la misma f0 de la
+  síntesis) que además sigue la **deriva lenta** de la nota (``NATURAL_DRIFT_MS``): el vibrato y
+  las microvariaciones del cantante se conservan; no se "aplana" la voz.
 * La curva de semitonos se **suaviza** (ventana de Hann de ``transition_ms``), lo que produce un
   glide entre notas contiguas en lugar de un salto.
 * ``strength`` (0–1) permite corregir solo una parte de la desviación.
 * Fuera de las notas editadas el audio original queda **intacto**; en los bordes se mezcla con
   un fundido de coseno, sin clics.
+
+Cambios grandes de nota (p. ej. de La a Do) sin sonido "robótico":
+
+* **Precisión fraccional**: marcas y granos en posiciones por debajo de una muestra (interpolación
+  parabólica y cúbica). Redondear a muestras enteras daba ~8 cents de temblor por ciclo a 440 Hz.
+* **Granos interpolados**: al subir el tono no se repite el mismo ciclo dos veces seguidas (eso
+  suena a zumbido metálico); cada grano mezcla los dos ciclos vecinos según su posición.
+* **Soplo conservado**: la parte no periódica (aire, por encima de ``APERIODIC_CUTOFF_HZ``) se
+  separa y se deja original; solo se mueven los armónicos. Si no, el soplo se vuelve periódico.
+* **Normalización exacta** del solapamiento: sin modulación de amplitud dentro del periodo al
+  bajar el tono (antes +13 dB de ruido entre armónicos al bajar 4 semitonos).
+* **Sin "subida" al empezar la nota**: en cambios de 1 semitono o más no hay ataque sin corregir y
+  la rampa de transición cae en la consonante o el silencio previo.
+* **Verificación**: se vuelve a medir la altura del resultado y, si una nota quedó a más de 2 cents
+  de lo pedido, se re-sintetiza una vez compensando el resto (``report`` devuelve el error final).
 
 Robustez con voz real (letra, respiración, finales suaves):
 
@@ -32,7 +49,8 @@ Robustez con voz real (letra, respiración, finales suaves):
   enciende y apaga dentro de una nota ("trabas").
 * **Consonantes y ataques intactos**: solo se re-sintetiza la parte sonora; consonantes,
   respiraciones y silencios se copian del original con fundidos de ~8 ms. El ataque de cada nota
-  (``attack_ms``) se deja sin corregir y las notas más cortas que ``min_note_ms`` no se tocan.
+  (``attack_ms``, hasta que la altura se estabiliza; solo en correcciones pequeñas) se deja sin
+  corregir y las notas más cortas que ``min_note_ms`` no se tocan.
 """
 
 from __future__ import annotations
@@ -40,7 +58,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.signal import lfilter, oaconvolve
+from scipy.signal import butter, lfilter, oaconvolve, sosfiltfilt
 
 from app.dsp.yin import ANALYSIS_SAMPLE_RATE, _resample, yin_pitch
 
@@ -57,6 +75,10 @@ WEIGHT_FLOOR = 0.5  # piso de la normalización del solapamiento (evita amplific
 LIMIT_THRESHOLD = 0.95  # limitador suave por encima de este nivel
 DEFAULT_ATTACK_MS = 40.0
 NOISE_FRAME_SECONDS = 0.004  # tramas cortas para afinar el borde vocal/consonante
+APERIODIC_CUTOFF_HZ = 1500.0  # el soplo por encima de esto se conserva original (0 = no separar)
+APERIODIC_GAIN = 0.65
+APERIODIC_MIN_SHIFT = 0.5  # semitonos
+WINDOW_STRETCH_MAX = 1.0
 NOISE_ZCR = 0.2  # cruces por cero por muestra: ruido (s, f, ch, aire), no vocal cantada
 
 
@@ -71,6 +93,11 @@ class PitchEdit:
 MERGE_GAP_SECONDS = 0.04  # notas con el mismo objetivo separadas por menos de esto se unen
 HUMANIZE_WIDTH_CENTS = 15.0
 RETUNE_MAX_DEVIATION = 0.6  # semitonos alrededor del desplazamiento medio que sigue la corrección
+LARGE_SHIFT_SEMITONES = 1.0  # desde aquí la nota se corrige desde su primer instante
+ATTACK_SETTLE_SEMITONES = 0.35
+ATTACK_SETTLE_MS = 20.0
+NATURAL_DRIFT_MS = 300.0  # "natural": corrige solo la deriva lenta (el vibrato queda)
+RESIDUAL_TOLERANCE_SEMITONES = 0.02  # segunda pasada si una nota queda a más de 2 cents
 RETUNE_EDGE_MS = 60.0  # al entrar y salir de la nota la corrección vuelve a ser constante  # con humanize=1, desvíos de ~15 c se corrigen muy poco
 
 
@@ -133,6 +160,49 @@ def _zero_phase_lowpass(values: np.ndarray, time_constant_ms: float) -> np.ndarr
     return backward[::-1]
 
 
+def _attack_seconds(group, attack_ms: float, note_seconds: float, f0_midi: np.ndarray | None) -> float:
+    """Tramo inicial de la nota que no se corrige (la "entrada" del cantante).
+
+    * Termina en cuanto la altura se estabiliza (si se conoce la f0), como mucho ``attack_ms``.
+    * En cambios grandes de nota (≥ 1 semitono) no hay ataque: si el comienzo se quedara en la
+      nota original se oiría un "deslizamiento" artificial hacia la nota nueva.
+    """
+    attack = min(attack_ms / 1000, note_seconds / 4)
+    size = abs(group.n_steps)
+    if size >= LARGE_SHIFT_SEMITONES:
+        return 0.0
+    if size > LARGE_SHIFT_SEMITONES / 2:
+        attack *= (LARGE_SHIFT_SEMITONES - size) / (LARGE_SHIFT_SEMITONES / 2)
+    if attack <= 0 or f0_midi is None:
+        return attack
+    lo = int(round(group.start_time * CURVE_RATE))
+    hi = min(len(f0_midi), int(round(group.end_time * CURVE_RATE)))
+    values = f0_midi[lo:hi]
+    if np.isfinite(values).sum() < 40:
+        return attack
+    reference = np.nanmedian(values)
+    stable = np.isfinite(values) & (np.abs(values - reference) < ATTACK_SETTLE_SEMITONES)
+    window = int(ATTACK_SETTLE_MS)
+    limit = int(round(attack * CURVE_RATE))
+    if len(stable) < window:
+        return attack
+    runs = np.convolve(stable.astype(np.int32), np.ones(window, dtype=np.int32), mode="valid")
+    settled = np.flatnonzero(runs[: limit + 1] == window)
+    return min(attack, settled[0] / CURVE_RATE) if len(settled) else attack
+
+
+def _extend_over_unvoiced(f0_midi: np.ndarray, edge: int, limit: int, direction: int) -> int:
+    """Mueve el borde de la nota (índice de la curva) hacia ``limit`` mientras no haya voz."""
+    position = edge
+    if direction < 0:
+        while position > limit and position - 1 < len(f0_midi) and not np.isfinite(f0_midi[position - 1]):
+            position -= 1
+    else:
+        while position < limit and position < len(f0_midi) and not np.isfinite(f0_midi[position]):
+            position += 1
+    return position
+
+
 def semitone_curve(
     edits: list[PitchEdit],
     duration: float,
@@ -163,11 +233,13 @@ def semitone_curve(
     length = int(np.ceil(duration * CURVE_RATE)) + 1
     curve = np.zeros(length)
     use_retune = retune_speed_ms is not None and f0_midi is not None
-    for group in merge_contiguous(edits):
+    width = int(round(transition_ms * CURVE_RATE / 1000))
+    groups = merge_contiguous(edits)
+    for index, group in enumerate(groups):
         note_seconds = group.end_time - group.start_time
         if note_seconds * 1000 < min_note_ms:
             continue
-        attack = min(attack_ms / 1000, note_seconds / 4)
+        attack = _attack_seconds(group, attack_ms, note_seconds, f0_midi)
         # Si la nota anterior también se corrige y está pegada, no hay ataque: se hace un glide.
         previous_end = int(round(group.start_time * CURVE_RATE)) - 1
         if 0 <= previous_end < length and abs(curve[previous_end]) > 1e-9:
@@ -176,6 +248,13 @@ def semitone_curve(
         end = min(length, int(round(group.end_time * CURVE_RATE)))
         if end <= start:
             continue
+        if attack == 0.0 and f0_midi is not None and width >= 3:
+            # La rampa de la transición cae en el silencio o la consonante previa (si la hay):
+            # así la vocal empieza ya en la nota nueva, sin "subir" desde la nota cantada.
+            floor = int(round(groups[index - 1].end_time * CURVE_RATE)) if index > 0 else 0
+            start = _extend_over_unvoiced(f0_midi, start, max(floor, start - width // 2), -1)
+            following = int(round(groups[index + 1].start_time * CURVE_RATE)) if index + 1 < len(groups) else length
+            end = _extend_over_unvoiced(f0_midi, end, min(following, end + width // 2), 1)
         shift = np.full(end - start, group.n_steps)
         if use_retune and group.target_midi is not None:
             actual = f0_midi[start:min(end, len(f0_midi))]
@@ -197,7 +276,6 @@ def semitone_curve(
         if humanize > 0:
             shift = shift * humanize_weight(shift * 100.0, humanize)
         curve[start:end] = strength * shift
-    width = int(round(transition_ms * CURVE_RATE / 1000))
     if width >= 3:
         kernel = np.hanning(width + 2)[1:-1]
         kernel /= kernel.sum()
@@ -258,6 +336,7 @@ class F0Track:
         self.sample_rate = sample_rate
         self.track = clean_f0_track(f0, voiced, self.frame_seconds)
         self.samples_per_frame = self.frame_seconds * sample_rate
+        self.region_cache: dict = {}
 
     def __call__(self, sample: float) -> float:
         position = sample / self.samples_per_frame
@@ -300,101 +379,253 @@ def _f0_per_sample_function(signal: np.ndarray, sample_rate: int) -> F0Track:
     return F0Track(signal, sample_rate)
 
 
-def _best_lag(signal: np.ndarray, mark: int, period: int) -> int:
-    """Distancia a la siguiente marca: el desfase (0,8–1,25 periodos) de mayor similitud de forma
-    de onda con el ciclo actual. Mantiene las marcas en el mismo punto de cada ciclo aunque el
-    pico máximo salte entre formantes (causa de jitter y sonido "robótico")."""
-    half = max(2, period // 2)
+def _best_lag(signal: np.ndarray, mark: int, period: float) -> float:
+    """Distancia (fraccional) a la siguiente marca: el desfase (0,8–1,25 periodos) de mayor
+    similitud de forma de onda con el ciclo actual, refinado por interpolación parabólica.
+
+    Encadenar por similitud mantiene las marcas en el mismo punto de cada ciclo aunque el pico
+    máximo salte entre formantes. La parte fraccional evita el error de redondeo a muestras
+    enteras: a 44,1 kHz y 440 Hz, media muestra son ~8 cents de temblor por ciclo.
+    """
+    half = max(2, int(period) // 2)
     lo_lag, hi_lag = max(2, int(period * 0.8)), int(period * 1.25) + 1
     a0, a1 = mark - half, mark + half
     b1 = mark + hi_lag + half
     if a0 < 0 or b1 > len(signal):
-        return period
+        return float(period)
     reference = signal[a0:a1]
     candidates = signal[mark + lo_lag - half : b1]
     windows = np.lib.stride_tricks.sliding_window_view(candidates, len(reference))
     dots = windows @ reference
     energy = np.sqrt(np.einsum("ij,ij->i", windows, windows) * float(reference @ reference)) + 1e-12
-    return lo_lag + int(np.argmax(dots / energy))
+    score = dots / energy
+    best = int(np.argmax(score))
+    delta = 0.0
+    if 0 < best < len(score) - 1:
+        y0, y1, y2 = float(score[best - 1]), float(score[best]), float(score[best + 1])
+        curvature = y0 - 2.0 * y1 + y2
+        if curvature < 0:
+            delta = float(np.clip(0.5 * (y0 - y2) / curvature, -0.5, 0.5))
+    return lo_lag + best + delta
 
 
-def pitch_marks(signal: np.ndarray, sample_rate: int, start: int, end: int, f0_at) -> tuple[np.ndarray, np.ndarray]:
-    """Marcas de análisis en [start, end) y el periodo local (en muestras) de cada una.
+def _cycle_anchor(signal: np.ndarray, lo: int, hi: int) -> int:
+    """Punto de mayor energía del ciclo (pulso glotal), más estable que el pico de la onda."""
+    segment = signal[lo:hi].astype(np.float64) ** 2
+    width = max(3, (hi - lo) // 8) | 1
+    smooth = np.convolve(segment, np.hanning(width + 2)[1:-1], mode="same")
+    return lo + int(np.argmax(smooth))
 
-    En zonas sonoras la primera marca cae en el pico del ciclo y las siguientes se encadenan por
-    similitud de forma de onda (el periodo real medido, no el estimado); en zonas sordas se usan
-    marcas equiespaciadas.
+
+def pitch_marks(signal: np.ndarray, sample_rate: int, start: int, end: int, f0_at) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Marcas de análisis en [start, end): posición (fraccional), periodo local y si es sonora.
+
+    En zonas sonoras la primera marca cae en el punto de mayor energía del ciclo y las siguientes
+    se encadenan por similitud de forma de onda (el periodo real medido, con precisión por debajo
+    de una muestra); en zonas sordas se usan marcas equiespaciadas.
     """
-    marks: list[int] = []
-    periods: list[int] = []
-    unvoiced_period = int(UNVOICED_PERIOD_SECONDS * sample_rate)
-    position = start
+    marks: list[float] = []
+    voiced_flags: list[bool] = []
+    unvoiced_period = float(int(UNVOICED_PERIOD_SECONDS * sample_rate))
+    position = float(start)
     previous_voiced = False
     while position < end:
-        f0 = f0_at(position)
+        center = int(round(position))
+        f0 = f0_at(center)
         if f0 > 0:
-            period = int(round(sample_rate / f0))
+            period = sample_rate / f0
             if not previous_voiced:
-                lo, hi = max(0, position), min(len(signal), position + period)
-                if hi - lo > 1:
-                    position = lo + int(np.argmax(signal[lo:hi]))
-            step = _best_lag(signal, position, period)
+                lo, hi = max(0, center), min(len(signal), center + int(round(period)))
+                if hi - lo > 2:
+                    center = _cycle_anchor(signal, lo, hi)
+                    position = float(center)
             marks.append(position)
-            periods.append(step)
-            position += step
+            voiced_flags.append(True)
+            position = center + _best_lag(signal, center, period)
             previous_voiced = True
         else:
             marks.append(position)
-            periods.append(unvoiced_period)
+            voiced_flags.append(False)
             position += unvoiced_period
             previous_voiced = False
-    return np.asarray(marks, dtype=np.int64), np.asarray(periods, dtype=np.int64)
+    mark_array = np.asarray(marks, dtype=np.float64)
+    voiced = np.asarray(voiced_flags, dtype=bool)
+    periods = np.full(len(mark_array), unvoiced_period)
+    if len(mark_array) > 1:
+        periods[:-1] = np.diff(mark_array)
+        periods[-1] = periods[-2]
+    # El periodo de una marca sonora seguida de una sorda no es un ciclo: se toma el anterior.
+    for index in np.flatnonzero(voiced[:-1] & ~voiced[1:]):
+        periods[index] = periods[index - 1] if index > 0 and voiced[index - 1] else sample_rate / max(f0_at(int(mark_array[index])), 1.0)
+    periods = np.clip(periods, 2.0, None)
+    return mark_array, periods, voiced
+
+
+def _cubic_gather(padded: np.ndarray, positions: np.ndarray, offset: int) -> np.ndarray:
+    """Señal evaluada en posiciones fraccionales (Catmull-Rom); ``padded`` lleva ``offset`` de relleno."""
+    base = np.floor(positions)
+    frac = (positions - base).astype(np.float32)
+    index = base.astype(np.int32) + offset
+    xm1, x0, x1, x2 = padded[index - 1], padded[index], padded[index + 1], padded[index + 2]
+    return x0 + 0.5 * frac * (x1 - xm1 + frac * (2.0 * xm1 - 5.0 * x0 + 4.0 * x1 - x2 + frac * (3.0 * (x0 - x1) + x2 - xm1)))
+
+
+def _synthesis_plan(marks, periods, voiced, start, end, curve, sample_rate):
+    """Granos de salida: centro (fraccional), marcas de análisis vecinas, mezcla y periodo."""
+    centers, left, mix, grain_periods = [], [], [], []
+    count = len(marks)
+    position = float(marks[0])
+    k = 0
+    curve_last = len(curve) - 1
+    while position < end:
+        while k + 1 < count and marks[k + 1] <= position:
+            k += 1
+        if k + 1 < count and voiced[k] and voiced[k + 1]:
+            span = marks[k + 1] - marks[k]
+            frac = min(1.0, max(0.0, (position - marks[k]) / span)) if span > 0 else 0.0
+        else:
+            # Sin vecina sonora no se interpola: la marca más cercana.
+            if k + 1 < count and abs(marks[k + 1] - position) < abs(marks[k] - position):
+                k += 1
+            frac = 0.0
+        right = min(k + 1, count - 1)
+        period = (1.0 - frac) * periods[k] + frac * periods[right]
+        if voiced[k]:
+            steps = curve[min(curve_last, int(position / sample_rate * CURVE_RATE))]
+            ratio = 2.0 ** (steps / 12.0)
+        else:
+            ratio = 1.0
+        centers.append(position)
+        left.append(k)
+        mix.append(frac)
+        grain_periods.append(period * max(1.0, min(WINDOW_STRETCH_MAX, 1.0 / ratio)))
+        position += period / ratio
+    return np.asarray(centers), np.asarray(left, dtype=np.int64), np.asarray(mix), np.asarray(grain_periods)
+
+
+def _overlap_add(signal, start, end, marks, centers, grain_periods, sources, chunk=2048):
+    """Suma granos con ventana de Hann centrados en ``centers`` (posiciones fraccionales).
+
+    ``sources`` es una lista de (índices de marca, pesos): cada grano es la mezcla ponderada de
+    esos ciclos de análisis, alineados en su marca. Se evalúa en posiciones fraccionales (sin
+    redondear a muestras) y la suma se hace con ``bincount`` por bloques."""
+    out_length = end - start
+    output = np.zeros(out_length, dtype=np.float64)
+    weight = np.zeros(out_length, dtype=np.float64)
+    if len(centers) == 0:
+        return output, weight
+    max_half = int(np.ceil(grain_periods.max())) + 2
+    pad = max_half + 4
+    padded = np.pad(signal.astype(np.float32), pad)
+    offsets = np.arange(-max_half, max_half + 1)
+    for lo in range(0, len(centers), chunk):
+        hi = min(len(centers), lo + chunk)
+        c = centers[lo:hi, None]
+        sample = np.floor(c) + offsets  # muestras de salida que toca cada grano
+        u = sample - c  # distancia (fraccional) al centro del grano
+        p = grain_periods[lo:hi, None]
+        inside = np.abs(u) < p
+        window = np.where(inside, 0.5 + 0.5 * np.cos(np.pi * u / p), 0.0)
+        grain = np.zeros(u.shape, dtype=np.float32)
+        for indices, weights in sources:
+            w = np.asarray(weights[lo:hi, None], dtype=np.float32)
+            if not np.any(w):
+                continue
+            position = np.clip(marks[indices[lo:hi], None] + u, -pad + 2, len(signal) + pad - 3)
+            grain += w * _cubic_gather(padded, position, pad)
+        target = sample.astype(np.int64) - start
+        valid = inside & (target >= 0) & (target < out_length)
+        idx = target[valid]
+        output += np.bincount(idx, weights=(grain * window)[valid], minlength=out_length)
+        weight += np.bincount(idx, weights=window[valid], minlength=out_length)
+    return output, weight
+
+
+def _normalize(output, weight, original):
+    """Normalización exacta del solapamiento, con piso: sin modulación de amplitud dentro del
+    periodo (zumbido al bajar el tono) y sin amplificar huecos grandes."""
+    covered = weight > 1e-3
+    output[covered] /= np.maximum(weight[covered], WEIGHT_FLOOR)
+    output[~covered] = original[~covered]
+    return output
+
+
+def _aperiodic_part(signal, start, end, marks, periods, voiced):
+    """Parte no periódica (aire, soplo) de las zonas sonoras: señal − promedio de ciclos vecinos.
+
+    Al mover la altura, PSOLA repite o salta ciclos; si el soplo va dentro de los ciclos se
+    vuelve periódico y suena a "zumbido robótico". Por eso se separa y se conserva original.
+    Solo se toma por encima de APERIODIC_CUTOFF_HZ: abajo dominan los armónicos y cualquier resto
+    sería un "eco" de la altura original."""
+    count = len(marks)
+    index = np.arange(count)
+    # Estimación de la parte periódica: promedio de los 4 ciclos vecinos (sin el propio), alineados
+    # en sus marcas. El soplo de cada ciclo es independiente y se promedia (queda 1/4 de su
+    # potencia); los armónicos, que se repiten ciclo a ciclo, quedan intactos.
+    neighbours = []
+    for step in (-2, -1, 1, 2):
+        other = np.clip(index + step, 0, count - 1)
+        ok = voiced & voiced[other] & (other != index)
+        if abs(step) == 2:
+            middle = np.clip(index + step // 2, 0, count - 1)
+            ok &= voiced[middle]
+        neighbours.append((other, ok.astype(np.float64)))
+    total = sum(ok for _, ok in neighbours)
+    sources = [(other, np.where(total > 0, ok / np.maximum(total, 1), 0.0)) for other, ok in neighbours]
+    sources.append((index, (total == 0).astype(np.float64)))
+    output, weight = _overlap_add(signal, start, end, marks, marks, periods, sources)
+    original = signal[start:end].astype(np.float64)
+    periodic = _normalize(output, weight, original)
+    residual = original - periodic
+    sos = butter(4, APERIODIC_CUTOFF_HZ, "highpass", fs=_aperiodic_part.sample_rate, output="sos")
+    # x − promedio(4 vecinos) trae 1,25 veces la potencia del soplo y PSOLA todavía mueve el
+    # cuarto que quedó en la parte periódica: con ganancia 0,775 el total vuelve a ser 1.
+    residual = APERIODIC_GAIN * sosfiltfilt(sos, residual)
+    # Solo en zonas sonoras (las sordas ya se copian del original).
+    mask = np.zeros(end - start, dtype=np.float64)
+    voiced_marks = marks[voiced]
+    if len(voiced_marks):
+        lo = np.clip(np.floor(voiced_marks - periods[voiced]).astype(np.int64) - start, 0, end - start)
+        hi = np.clip(np.ceil(voiced_marks + periods[voiced]).astype(np.int64) - start, 0, end - start)
+        delta = np.zeros(end - start + 1)
+        np.add.at(delta, lo, 1)
+        np.add.at(delta, hi, -1)
+        mask = (np.cumsum(delta)[:-1] > 0).astype(np.float64)
+    return residual * mask
 
 
 def _psola_region(signal: np.ndarray, sample_rate: int, start: int, end: int, curve: np.ndarray, f0_at) -> np.ndarray:
-    """Re-sintetiza [start, end) con PSOLA según la curva de semitonos. Misma longitud."""
-    marks, periods = pitch_marks(signal, sample_rate, start, end, f0_at)
-    out_length = end - start
-    output = np.zeros(out_length, dtype=np.float32)
-    weight = np.zeros(out_length, dtype=np.float32)
-    if len(marks) == 0:
-        return signal[start:end].astype(np.float32)
-    window_cache: dict[int, np.ndarray] = {}
-    position = float(marks[0])
-    k = 0
-    while position < end:
-        # Marca de análisis más cercana a la posición de salida (la duración se mantiene).
-        while k + 1 < len(marks) and abs(marks[k + 1] - position) <= abs(marks[k] - position):
-            k += 1
-        mark, period = int(marks[k]), int(periods[k])
-        voiced = f0_at(mark) > 0
-        steps = curve[min(len(curve) - 1, int(position / sample_rate * CURVE_RATE))]
-        ratio = 2.0 ** (steps / 12.0) if voiced else 1.0
-        window = window_cache.get(period)
-        if window is None:
-            window = np.hanning(2 * period + 1)
-            window_cache[period] = window
-        grain_start = mark - period
-        grain = np.zeros(2 * period + 1)
-        src_lo, src_hi = max(0, grain_start), min(len(signal), mark + period + 1)
-        grain[src_lo - grain_start : src_hi - grain_start] = signal[src_lo:src_hi]
-        grain *= window
-        dst = int(round(position)) - period - start
-        lo, hi = max(0, dst), min(out_length, dst + len(grain))
-        if hi > lo:
-            output[lo:hi] += grain[lo - dst : hi - dst]
-            weight[lo:hi] += window[lo - dst : hi - dst]
-        position += period / ratio
-    # Normalización del solapamiento: envolvente suavizada (~5 ms) con piso. Dividir muestra a
-    # muestra amplificaba los huecos entre granos al bajar el tono (chasquidos, "trabas").
-    smooth = max(3, int(0.005 * sample_rate) | 1)
-    kernel = np.hanning(smooth + 2)[1:-1]
-    kernel /= kernel.sum()
-    envelope = oaconvolve(weight, kernel.astype(np.float32), mode="same")
-    covered = envelope > 1e-3
-    output[covered] /= np.maximum(envelope[covered], WEIGHT_FLOOR)
-    output[~covered] = signal[start:end][~covered]
-    return output
+    """Re-sintetiza [start, end) con PSOLA según la curva de semitonos. Misma longitud.
+
+    La parte periódica (los armónicos) se mueve con granos interpolados entre ciclos vecinos y
+    precisión fraccional; la parte no periódica (soplo) se conserva tal cual."""
+    # Las marcas y la parte no periódica no dependen de la curva: en la segunda pasada se reutilizan.
+    cache = getattr(f0_at, "region_cache", None)
+    key = (id(signal), start, end)
+    if cache is not None and key in cache:
+        marks, periods, voiced, aperiodic = cache[key]
+    else:
+        marks, periods, voiced = pitch_marks(signal, sample_rate, start, end, f0_at)
+        if len(marks) == 0:
+            return signal[start:end].astype(np.float32)
+        _aperiodic_part.sample_rate = sample_rate
+        # Con desplazamientos pequeños casi no se repiten ciclos: no hace falta separar el soplo.
+        span = curve[int(start / sample_rate * CURVE_RATE) : int(end / sample_rate * CURVE_RATE) + 1]
+        large = len(span) > 0 and float(np.max(np.abs(span))) >= APERIODIC_MIN_SHIFT
+        aperiodic = _aperiodic_part(signal, start, end, marks, periods, voiced) if APERIODIC_CUTOFF_HZ and large else None
+        if cache is not None:
+            cache[key] = (marks, periods, voiced, aperiodic)
+    source = signal
+    if aperiodic is not None:
+        source = signal.astype(np.float32).copy()
+        source[start:end] -= aperiodic.astype(np.float32)
+    centers, left, mix, grain_periods = _synthesis_plan(marks, periods, voiced, start, end, curve, sample_rate)
+    right = np.minimum(left + 1, len(marks) - 1)
+    output, weight = _overlap_add(source, start, end, marks, centers, grain_periods, [(left, 1.0 - mix), (right, mix)])
+    output = _normalize(output, weight, source[start:end].astype(np.float64))
+    if aperiodic is not None:
+        output += aperiodic
+    return output.astype(np.float32)
 
 
 def _regions(curve: np.ndarray, sample_rate: int, total: int) -> list[tuple[int, int]]:
@@ -453,6 +684,72 @@ def _smooth_mask(mask: np.ndarray, sample_rate: int) -> np.ndarray:
     return np.clip(smoothed, 0.0, 1.0, out=smoothed)
 
 
+def _refine_edits(edits: list[PitchEdit], f0_midi: np.ndarray) -> list[PitchEdit]:
+    """Recalcula el desplazamiento de cada nota con la misma f0 que usa la síntesis.
+
+    El análisis (pYIN) y la corrección (YIN) pueden discrepar unos cents; además la mediana del
+    análisis incluye el ataque, que no se corrige. Con la f0 de la corrección, sobre el tramo que
+    realmente se mueve, la nota cae en el objetivo."""
+    refined = []
+    for edit in edits:
+        if edit.target_midi is None:
+            refined.append(edit)
+            continue
+        duration = edit.end_time - edit.start_time
+        lo = int(round((edit.start_time + min(0.04, duration / 4)) * CURVE_RATE))
+        hi = int(round((edit.end_time - min(0.02, duration / 8)) * CURVE_RATE))
+        values = f0_midi[max(0, lo) : max(0, min(len(f0_midi), hi))]
+        values = values[np.isfinite(values)]
+        if len(values) >= 15:
+            measured = edit.target_midi - float(np.median(values))
+            if abs(measured - edit.n_steps) < 0.5:  # sin errores de octava ni de detección
+                edit = PitchEdit(edit.start_time, edit.end_time, measured, edit.target_midi)
+        refined.append(edit)
+    return refined
+
+
+def _note_cores(edits: list[PitchEdit], length: int) -> list[tuple[PitchEdit, int, int]]:
+    cores = []
+    for edit in edits:
+        duration = edit.end_time - edit.start_time
+        lo = int(round((edit.start_time + min(0.06, duration / 4)) * CURVE_RATE))
+        hi = min(length, int(round((edit.end_time - min(0.03, duration / 6)) * CURVE_RATE)))
+        if hi - lo >= 30:
+            cores.append((edit, lo, hi))
+    return cores
+
+
+def _residuals(cores, f0_before: np.ndarray, f0_after: np.ndarray, curve: np.ndarray) -> list[tuple[PitchEdit, int, int, float, float | None]]:
+    """Por nota: error de la síntesis (lo pedido − lo obtenido) y distancia al objetivo, en semitonos."""
+    rows = []
+    for edit, lo, hi in cores:
+        before, after, shift = f0_before[lo:hi], f0_after[lo:hi], curve[lo:hi]
+        ok = np.isfinite(before) & np.isfinite(after) & (np.abs(shift) > 1e-4)
+        if ok.sum() < 20:
+            continue
+        wanted = float(np.median(before[ok] + shift[ok]))
+        obtained = float(np.median(after[ok]))
+        to_target = obtained - edit.target_midi if edit.target_midi is not None else None
+        rows.append((edit, lo, hi, wanted - obtained, to_target))
+    return rows
+
+
+def _report(rows, passes: int) -> dict:
+    if not rows:
+        return {"notes_measured": 0, "passes": passes}
+    precision = np.abs([row[3] for row in rows]) * 100
+    target = [abs(row[4]) * 100 for row in rows if row[4] is not None]
+    report = {
+        "notes_measured": len(rows),
+        "passes": passes,
+        "mean_abs_error_cents": round(float(np.mean(precision)), 2),
+        "max_abs_error_cents": round(float(np.max(precision)), 2),
+    }
+    if target:
+        report["mean_abs_to_target_cents"] = round(float(np.mean(target)), 2)
+    return report
+
+
 def correct_pitch(
     signal: np.ndarray,
     sample_rate: int,
@@ -465,11 +762,18 @@ def correct_pitch(
     engine: str = "psola",
     retune_speed_ms: float | None = None,
     humanize: float = 0.0,
+    report: dict | None = None,
+    verify: bool = True,
 ) -> np.ndarray:
     """Aplica las ediciones de tono y devuelve una señal de la misma longitud (float32).
 
     ``engine`` elige cómo se mueve la altura (``psola``, ``praat`` o ``world``, ver
     app.dsp.engines); la curva, las máscaras y los fundidos son los mismos para todos.
+
+    ``retune_speed_ms=None`` ("natural") corrige la deriva lenta de cada nota (NATURAL_DRIFT_MS)
+    y conserva el vibrato. Con ``verify`` se vuelve a medir la altura del resultado y, si alguna
+    nota quedó a más de RESIDUAL_TOLERANCE_SEMITONES de lo pedido, se re-sintetiza una vez
+    compensando ese resto. ``report`` (dict) recibe el error final por nota, en cents.
     """
     from app.dsp.engines import region_function
 
@@ -477,9 +781,14 @@ def correct_pitch(
     # float32 de punta a punta: un audio de 3 min ocupa 32 MB por copia en lugar de 63 MB.
     signal = np.ascontiguousarray(signal, dtype=np.float32)
     if not edits or strength <= 0:
+        if report is not None:
+            report.update(_report([], 0))
         return signal.copy()
     duration = len(signal) / sample_rate
     f0_at = _f0_per_sample_function(signal, sample_rate)
+    f0_midi = f0_at.midi_curve(duration)
+    edits = _refine_edits(edits, f0_midi)
+    has_targets = all(edit.target_midi is not None for edit in edits)
     curve = semitone_curve(
         edits,
         duration,
@@ -487,13 +796,46 @@ def correct_pitch(
         transition_ms,
         attack_ms=attack_ms,
         min_note_ms=min_note_ms,
-        retune_speed_ms=retune_speed_ms,
+        retune_speed_ms=retune_speed_ms if retune_speed_ms is not None else (NATURAL_DRIFT_MS if has_targets else None),
         humanize=humanize,
-        f0_midi=f0_at.midi_curve(duration) if retune_speed_ms is not None else None,
+        f0_midi=f0_midi,
     )
-    result = signal.copy()
+    result = _render(signal, sample_rate, curve, f0_at, synthesize)
+    passes = 1
+    rows = []
+    if verify:
+        cores = _note_cores(edits, len(curve))
+        rows = _residuals(cores, f0_midi, _f0_per_sample_function(result, sample_rate).midi_curve(duration), curve)
+        pending = [row for row in rows if RESIDUAL_TOLERANCE_SEMITONES < abs(row[3]) < 0.5]
+        if pending:
+            # Segunda pasada desde el original (no sobre el resultado): la curva lleva el resto.
+            extra = np.zeros_like(curve)
+            for _, lo, hi, error, _ in pending:
+                span = np.abs(curve[lo:hi]) > 1e-4
+                extra[lo:hi][span] = error
+            width = int(round(transition_ms * CURVE_RATE / 1000))
+            if width >= 3:
+                kernel = np.hanning(width + 2)[1:-1]
+                extra = np.convolve(extra, kernel / kernel.sum(), mode="same")
+            curve = curve + extra * (np.abs(curve) > 1e-4)
+            touched = [(lo, hi) for _, lo, hi, _, _ in pending]
+            result = _render(signal, sample_rate, curve, f0_at, synthesize, previous=result, only=touched)
+            passes = 2
+            if report is not None:
+                rows = _residuals(cores, f0_midi, _f0_per_sample_function(result, sample_rate).midi_curve(duration), curve)
+    if report is not None:
+        report.update(_report(rows, passes))
+    return result
+
+
+def _render(signal: np.ndarray, sample_rate: int, curve: np.ndarray, f0_at, synthesize, *, previous=None, only=None) -> np.ndarray:
+    """Re-sintetiza las zonas con corrección. Con ``previous`` y ``only`` (tramos en ms de la
+    curva) solo se rehacen las zonas que tocan esos tramos; el resto se toma de ``previous``."""
+    result = signal.copy() if previous is None else previous.copy()
     fade = int(MARGIN_SECONDS * sample_rate)
     for start, end in _regions(curve, sample_rate, len(signal)):
+        if only is not None and not any(start < hi * sample_rate / CURVE_RATE and lo * sample_rate / CURVE_RATE < end for lo, hi in only):
+            continue
         processed = synthesize(signal, sample_rate, start, end, curve, f0_at)
         mix = np.ones(end - start, dtype=np.float32)
         n = min(fade, (end - start) // 2)

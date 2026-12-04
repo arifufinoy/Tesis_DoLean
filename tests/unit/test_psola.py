@@ -9,7 +9,7 @@ from app.dsp import psola, yin
 SR = 44100
 
 
-def voice(notes, vib_cents=25.0, vib_hz=5.5):
+def voice(notes, vib_cents=25.0, vib_hz=5.5, breath=0.0):
     out, phase0 = [], 0.0
     for midi, dur in notes:
         n = int(dur * SR)
@@ -21,6 +21,9 @@ def voice(notes, vib_cents=25.0, vib_hz=5.5):
         env = np.minimum(1, np.minimum(t / 0.02, (dur - t) / 0.02))
         out.append(saw * env)
     x = np.concatenate(out)
+    if breath:  # soplo: ruido de banda alta que pasa por el mismo tracto vocal
+        noise = sps.lfilter(*sps.butter(2, [2500, 9000], "band", fs=SR), np.random.default_rng(3).standard_normal(len(x)))
+        x = x + breath * np.std(x) * noise / np.std(noise)
     for fc, bw in [(730, 90), (1090, 110), (2440, 170)]:
         r, th = np.exp(-np.pi * bw / SR), 2 * np.pi * fc / SR
         x = sps.lfilter([1 - r], [1, -2 * r * np.cos(th), r * r], x)
@@ -156,13 +159,13 @@ def test_f0_track_cleaning_fills_gaps_drops_islands_and_fixes_octaves():
 
 
 def test_attack_and_short_notes_are_left_untouched():
-    edits = [psola.PitchEdit(0.0, 0.5, 1.0), psola.PitchEdit(1.0, 1.06, 1.0)]
+    edits = [psola.PitchEdit(0.0, 0.5, 0.4), psola.PitchEdit(1.0, 1.06, 0.4)]
     curve = psola.semitone_curve(edits, 2.0, 1.0, 0, attack_ms=40, min_note_ms=100)
-    assert np.all(curve[:40] == 0) and np.all(curve[40:500] == 1.0)
+    assert np.all(curve[:40] == 0) and np.all(curve[40:500] == 0.4)
     assert np.all(curve[1000:1060] == 0)
     # Dos notas pegadas y corregidas: sin ataque en la segunda (glide continuo).
-    glued = psola.semitone_curve([psola.PitchEdit(0.0, 0.5, 1.0), psola.PitchEdit(0.5, 1.0, 2.0)], 1.5, 1.0, 0, attack_ms=40)
-    assert np.all(glued[500:1000] == 2.0)
+    glued = psola.semitone_curve([psola.PitchEdit(0.0, 0.5, 0.4), psola.PitchEdit(0.5, 1.0, 0.3)], 1.5, 1.0, 0, attack_ms=40)
+    assert np.all(glued[500:1000] == 0.3)
 
 
 def test_soft_limiter_only_touches_peaks():
@@ -212,3 +215,51 @@ def test_retune_speed_follows_drift_and_fast_retune_flattens_vibrato():
     # Rápida: aplana la nota sobre el objetivo (efecto Auto-Tune).
     assert np.std(corrected(fast)) < 0.06
     assert np.mean(np.abs(corrected(fast) - 60.0)) < 0.05
+
+
+# --- Cambios grandes de nota sin sonido "robótico" -------------------------------------------------
+
+
+def noise_between_harmonics_db(sig, f0):
+    f, power = sps.welch(sig[int(0.5 * SR) : int(1.5 * SR)].astype(np.float64), SR, nperseg=8192)
+    offset = np.abs(f - np.round(f / f0) * f0)
+    band = (offset > 0.35 * f0) & (f > 2500) & (f < 8000)
+    return 10 * np.log10(power[band].mean())
+
+
+@pytest.mark.parametrize("steps", [3.0, -4.0])
+def test_large_shift_keeps_breath_and_adds_no_buzz(steps):
+    # La-Do (+3) o bajar 4 semitonos: el soplo no se vuelve periódico ni aparece zumbido entre
+    # armónicos (antes: +13 dB al bajar 4 semitonos).
+    x = voice([(69, 2.0)], vib_cents=0, breath=0.15)
+    y = psola.correct_pitch(x, SR, [psola.PitchEdit(0.0, 2.0, steps, 69 + steps)], attack_ms=0)
+    change = noise_between_harmonics_db(y, 440 * 2 ** (steps / 12)) - noise_between_harmonics_db(x, 440)
+    assert -2.0 < change < 6.0
+
+
+def test_large_shift_starts_on_the_new_note_after_a_consonant():
+    # Nota precedida de un silencio/consonante: la vocal empieza ya en la nota nueva (sin "subir").
+    x = voice([(57, 0.8), (57, 0.8)])
+    x = x.copy()
+    x[int(0.78 * SR) : int(0.86 * SR)] = 0.0
+    y = psola.correct_pitch(x, SR, [psola.PitchEdit(0.86, 1.6, 3.0, 60.0)])
+    onset = frame_cents(y, 0.88, 0.96)
+    onset = onset[np.isfinite(onset)]
+    assert len(onset) > 3 and np.median(onset) == pytest.approx(6000, abs=20)
+
+
+def test_report_measures_the_final_error_and_second_pass_stays_accurate():
+    x = voice([(57, 1.0), (59.3, 1.2), (61, 1.0)], vib_cents=30)
+    report = {}
+    y = psola.correct_pitch(x, SR, [psola.PitchEdit(1.0, 2.2, 2.7, 62.0)], report=report)
+    assert report["notes_measured"] == 1 and report["passes"] in (1, 2)
+    assert report["mean_abs_error_cents"] < 4
+    assert np.median(frame_cents(y, 1.2, 2.0)[np.isfinite(frame_cents(y, 1.2, 2.0))]) == pytest.approx(6200, abs=6)
+
+
+def test_sub_sample_marks_do_not_add_jitter_on_large_shifts():
+    x = voice([(69, 1.6)], vib_cents=0)
+    y = psola.correct_pitch(x, SR, [psola.PitchEdit(0.0, 1.6, 3.0, 72.0)], attack_ms=0)
+    track = frame_cents(y, 0.3, 1.3, hop=32)
+    track = track[np.isfinite(track)]
+    assert np.std(np.diff(track)) < 3.0  # temblor trama a trama, en cents

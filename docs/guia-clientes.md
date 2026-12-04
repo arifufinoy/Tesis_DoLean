@@ -313,7 +313,7 @@ Notas paginadas (análisis muy largos): `GET /analyses/{id}/notes?limit=100&offs
 | `edits` **o** `auto` | `edits`: `[{note_id, target_midi}]` (máx. 64) · `auto`: `{scale: detected/chromatic/custom, tonic?, mode?, min_shift_cents}` | Modo manual (tocar notas) o automático (escala). **Nunca ambos** |
 | `strength` | 0–1 (por defecto 1) | Deslizador "Intensidad": menos de 1 conserva parte de la expresión |
 | `transition_ms` | 0–300 (por defecto 60) | Deslizador "Suavidad" |
-| `retune_speed_ms` | `null` o 0–1000 | "Velocidad de corrección": `null` = natural (por defecto) · 150–300 = corrige la deriva y conserva el vibrato · 0–30 = efecto Auto-Tune |
+| `retune_speed_ms` | `null` o 0–1000 | "Velocidad de corrección": `null` = natural (por defecto: corrige solo la deriva lenta y conserva el vibrato) · 150–300 = sigue la deriva más de cerca · 0–30 = efecto Auto-Tune |
 | `humanize` | 0–1 (por defecto 0) | "Humanizar": corrige menos los desvíos pequeños |
 | `engine` | `psola` (por defecto), `praat`, `world` | Normalmente **no lo envíes**. Para un selector avanzado, pide los disponibles con `GET /corrections/engines` → `{default, available}` |
 
@@ -321,7 +321,7 @@ Notas paginadas (análisis muy largos): `GET /analyses/{id}/notes?limit=100&offs
 - Con `edits`, el `target_midi` debe ser un **entero** (semitono). Calcúlalo como `Math.round(detected_midi)` o tómalo de `suggestions[].target_midi`.
 - Si el usuario no eligió ninguna nota, usa `auto` con `scale: "detected"`.
 - 422 `nothing_to_correct` significa "ya está afinado con esa escala": muéstralo como un mensaje positivo.
-- Tiempos con el motor predeterminado (psola) en el servidor gratuito: pocos segundos para tomas cortas y **~30–40 s** para 3 min de canto (con Praat, ~1,5–2 min). Muestra el progreso con `waitForJob`, deja que el usuario salga de la pantalla y avísale al volver.
+- Tiempos con el motor predeterminado (psola) en el servidor gratuito: pocos segundos para tomas cortas y **~1–2 min** para 3 min de canto, porque ahora separa el soplo y verifica el resultado (con Praat, ~1,5–2 min). Muestra el progreso con `waitForJob`, deja que el usuario salga de la pantalla y avísale al volver.
 - `worker_wake_url` llega en `null` con los motores actuales. Si alguna vez viene con un valor, haz `GET` a esa URL (sin esperar la respuesta) mientras el trabajo esté pendiente.
 
 ### 7.1 Versiones corregidas
@@ -329,8 +329,10 @@ Notas paginadas (análisis muy largos): `GET /analyses/{id}/notes?limit=100&offs
 | Acción | Petición |
 |---|---|
 | Listar | `GET /audio-files/{id}/versions?limit=20` → **array** (no paginado con `items`), la más reciente primero |
-| Ver | `GET /versions/{id}` → `{id, size_bytes, content_type, created_at, …}` |
+| Ver | `GET /versions/{id}` → `{id, size_bytes, content_type, created_at, quality, …}` |
 | Descargar | `GET /versions/{id}/download` (Bearer) → `audio/wav` |
+
+`quality` es la verificación que el servidor hace después de corregir (puede ser `null` en versiones antiguas): `mean_abs_to_target_cents` es la distancia media de cada nota a su objetivo ("Error final: 2,6 c") y `mean_abs_error_cents` la precisión de la síntesis. `notes_unverified` cuenta las notas que el detector no pudo medir.
 
 ### 7.2 Reproducir audios protegidos
 

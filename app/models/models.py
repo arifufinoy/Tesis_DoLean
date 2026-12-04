@@ -170,6 +170,13 @@ class ProcessedVersion(Base):
     source_audio_file: Mapped[AudioFile] = relationship(back_populates="versions")
     correction_request: Mapped[CorrectionRequest | None] = relationship(back_populates="version")
 
+    @property
+    def quality(self) -> dict | None:
+        """Verificación de la corrección que generó esta versión (error final en cents)."""
+        request = self.correction_request
+        parameters = request.parameters if request is not None else None
+        return parameters.get("quality") if isinstance(parameters, dict) else None
+
 
 class AuthCode(Base):
     """Código de un solo uso enviado por correo (verificación de correo o recuperación).
