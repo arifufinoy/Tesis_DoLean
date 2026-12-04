@@ -2,14 +2,14 @@
 
 DoLean es un backend para cantantes. Analiza la afinación de una grabación de voz y le pone una puntuación. Detecta la tonalidad y corrige la afinación con un sonido natural. También lleva el historial de progreso de cada usuario.
 
-Este documento describe el backend tal como está a finales de noviembre de 2026. Incluye la corrección mejorada y los motores Praat (predeterminado), PSOLA y WORLD.
+Este documento describe el backend tal como está a finales de noviembre de 2026. Incluye la corrección mejorada y los motores PSOLA (predeterminado), Praat y WORLD.
 
 | | |
 |---|---|
 | Producción | `https://dolean-api.onrender.com` (API en `/api/v1`, documentación interactiva en `/docs`) |
 | Lenguaje y framework | Python 3.11 · FastAPI · SQLAlchemy 2 · Alembic · Pydantic v2 |
 | Datos | PostgreSQL (Neon) · almacenamiento S3 compatible (Neon Object Storage / MinIO) · Redis (Render Key Value) |
-| Procesamiento de audio | numpy/scipy (YIN, PSOLA) en la API · ffmpeg · Praat (`praat-parselmouth`, motor de corrección predeterminado) · WORLD (`pyworld`) · librosa/pYIN en el worker Celery |
+| Procesamiento de audio | numpy/scipy (YIN, PSOLA) en la API · ffmpeg · Praat (`praat-parselmouth`, opcional) · WORLD (`pyworld`) · librosa/pYIN en el worker Celery |
 | Correo | API HTTPS de Brevo (Render bloquea SMTP) · Mailpit en local |
 | Despliegue | Render, todo en planes gratuitos (`render.yaml`, Docker) |
 | Colección Postman | `postman/Dolean_API_Completa_v3.postman_collection.json` (65 solicitudes, 40 endpoints) |
@@ -132,7 +132,7 @@ Todos bajo `/api/v1` salvo los dos de sistema en la raíz. 🔒 = requiere `Auth
 ### Corrección
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET 🔒 | `/corrections/engines` | **Nuevo.** Motor predeterminado (`praat`) y motores instalados (`praat`, `psola`, `world`) |
+| GET 🔒 | `/corrections/engines` | **Nuevo.** Motor predeterminado (`psola`) y motores instalados (`psola`, `praat`, `world`) |
 | POST 🔒 | `/audio-files/{id}/corrections` | Ver detalle abajo. 202 → `job_id` |
 | GET 🔒 | `/audio-files/{id}/versions` | Versiones corregidas, de la más reciente a la más antigua |
 | GET 🔒 | `/versions/{id}` | Metadatos de una versión |
@@ -162,7 +162,7 @@ Cuerpo de la corrección:
   - 100–300 ms corrige la deriva lenta (una nota que se va calando) y conserva el vibrato.
 - `humanize` (0–1, por defecto 0): corrige menos los desvíos pequeños y del todo los grandes.
 - Las notas seguidas con el mismo objetivo se unen siempre y reciben un solo desplazamiento.
-- `engine`: `praat` (predeterminado), `psola` o `world`. Si no se envía, se usa `CORRECTION_ALGORITHM`. Si Praat no está instalado se usa `psola`, y si Praat o WORLD fallan con un audio la corrección se repite con `psola`.
+- `engine`: `psola` (predeterminado), `praat` o `world`. Si no se envía, se usa `CORRECTION_ALGORITHM`. Si el motor configurado no está instalado se usa `psola`, y si Praat o WORLD fallan con un audio la corrección se repite con `psola`.
 - Errores:
   - 422 `nothing_to_correct`: todas las notas ya están afinadas para esa escala.
   - 422 `engine_unavailable`: el motor no está instalado.
@@ -246,8 +246,8 @@ El proceso es el mismo para los tres motores:
    - en modo automático, las notas de menos de 100 ms se dejan igual.
 2. **f0 continua**: YIN cada 5,8 ms, con corrección de saltos de octava. Se rellenan huecos sordos de hasta 30 ms y se descartan las detecciones sonoras de menos de 35 ms.
 3. **Síntesis** de la parte sonora con el motor elegido:
-   - **praat** (predeterminado): "Manipulation" de Praat (PSOLA con detección de pulsos glotales). Procesa bloques de 10 s. Fue el que mejor sonó en las pruebas de escucha.
-   - **psola** (respaldo):
+   - **praat**: "Manipulation" de Praat (PSOLA con detección de pulsos glotales). Procesa bloques de 10 s. Fue el predeterminado unos días, pero en uso real sonó menos fluido que psola.
+   - **psola** (predeterminado):
      - TD-PSOLA propio;
      - las marcas de pitch se encadenan por **similitud de forma de onda**, lo que elimina el jitter "robótico";
      - normalización del solapamiento con envolvente suavizada y piso (sin chasquidos).
@@ -279,7 +279,7 @@ Corrección musical medida con vocadito (motor PSOLA, notas de 250 ms o más):
 
 Todo el proceso trabaja en float32 y arma las máscaras trama a trama, para no pasar de los 512 MB del plan gratuito.
 
-Con las 40 grabaciones de vocadito, Praat tuvo la mejor precisión final (3,3 cents, frente a 3,6 en psola y 4,5 en world). Psola mostró menos artefactos medidos (5,4 % de tramas fuera de lo pedido, frente a 7,7 % en praat), aunque esa medida usa el mismo detector que psola. En la escucha, Praat sonó más natural y por eso es el predeterminado. Detalle en `docs/evaluacion/`.
+Con las 40 grabaciones de vocadito, Praat tuvo la mejor precisión final (3,3 cents, frente a 3,6 en psola y 4,5 en world). Psola mostró menos artefactos medidos (5,4 % de tramas fuera de lo pedido, frente a 7,7 % en praat), aunque esa medida usa el mismo detector que psola. En las comparaciones cortas Praat pareció mejor, pero con grabaciones reales psola sonó más fluido y menos robótico, así que volvió a ser el predeterminado. Detalle en `docs/evaluacion/`.
 
 ### 6.4 Algoritmos heredados (worker)
 - `DSP_ALGORITHM=pyin`: pYIN de librosa en el worker Celery.
@@ -315,7 +315,7 @@ Se conservan para comparar, pero no se usan en producción.
 | `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCKOUT_MINUTES` | 5, 15 | Bloqueo |
 | `USER_STORAGE_QUOTA_BYTES`, `AUDIO_MAX_SIZE_BYTES`, `AUDIO_MAX_DURATION_SECONDS` | 300 MB, 50 MB, 180 s | Límites |
 | `DSP_ALGORITHM` | `yin` | `yin` (API) o `pyin` (worker) |
-| `CORRECTION_ALGORITHM` | `praat` | `praat`, `psola`, `world` (API) o `librosa` (worker) |
+| `CORRECTION_ALGORITHM` | `psola` | `psola`, `praat`, `world` (API) o `librosa` (worker) |
 | `MAINTENANCE_ENABLED`, `MAINTENANCE_INTERVAL_HOURS`, `UNVERIFIED_ACCOUNT_DAYS`, `STALE_JOB_MINUTES`, `ORPHAN_OBJECT_GRACE_HOURS` | prod, 6 h, 7, 60, 24 | Mantenimiento |
 | `WORKER_WAKE_URL` | — | URL pública del worker para despertarlo |
 
@@ -359,6 +359,6 @@ Los secretos se cargan en el panel de Render; nunca van en el repositorio.
 
 - Plan gratuito de Render:
   - la API "duerme" y la primera llamada tarda ~1 min;
-  - tiene 512 MB: con Praat y audios de 3 min el pico es de unos 130 MB sobre la base, y WORLD es el más lento.
+  - tiene 512 MB: con psola un audio de 3 min suma unos 60 MB sobre la base (Praat ~130 MB), y WORLD es el más lento.
 - Solo voz monofónica: una persona y sin acompañamiento fuerte.
 - No hay un endpoint que liste los análisis de un audio. Los clientes recuerdan el último o lo toman del historial de progreso.

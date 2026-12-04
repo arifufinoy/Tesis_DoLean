@@ -1,5 +1,5 @@
 $kind: http-request
-description: "NUEVO. Lista los motores instalados (praat, psola, world) y el predeterminado del servidor (praat; psola si Praat no está instalado)."
+description: "NUEVO. Lista los motores instalados (praat, psola, world) y el predeterminado del servidor (psola)."
 url: "{{api_url}}/corrections/engines"
 method: GET
 auth:

@@ -315,13 +315,13 @@ Notas paginadas (análisis muy largos): `GET /analyses/{id}/notes?limit=100&offs
 | `transition_ms` | 0–300 (por defecto 60) | Deslizador "Suavidad" |
 | `retune_speed_ms` | `null` o 0–1000 | "Velocidad de corrección": `null` = natural (por defecto) · 150–300 = corrige la deriva y conserva el vibrato · 0–30 = efecto Auto-Tune |
 | `humanize` | 0–1 (por defecto 0) | "Humanizar": corrige menos los desvíos pequeños |
-| `engine` | `praat` (por defecto), `psola`, `world` | Normalmente **no lo envíes**. Para un selector avanzado, pide los disponibles con `GET /corrections/engines` → `{default, available}` |
+| `engine` | `psola` (por defecto), `praat`, `world` | Normalmente **no lo envíes**. Para un selector avanzado, pide los disponibles con `GET /corrections/engines` → `{default, available}` |
 
 **Recomendaciones:**
 - Con `edits`, el `target_midi` debe ser un **entero** (semitono). Calcúlalo como `Math.round(detected_midi)` o tómalo de `suggestions[].target_midi`.
 - Si el usuario no eligió ninguna nota, usa `auto` con `scale: "detected"`.
 - 422 `nothing_to_correct` significa "ya está afinado con esa escala": muéstralo como un mensaje positivo.
-- Tiempos con Praat en el servidor gratuito: **~3 s** para 5 s de audio y **~1,5–2 min** para 3 min de canto. Muestra el progreso con `waitForJob`, deja que el usuario salga de la pantalla y avísale al volver.
+- Tiempos con el motor predeterminado (psola) en el servidor gratuito: pocos segundos para tomas cortas y **~30–40 s** para 3 min de canto (con Praat, ~1,5–2 min). Muestra el progreso con `waitForJob`, deja que el usuario salga de la pantalla y avísale al volver.
 - `worker_wake_url` llega en `null` con los motores actuales. Si alguna vez viene con un valor, haz `GET` a esa URL (sin esperar la respuesta) mientras el trabajo esté pendiente.
 
 ### 7.1 Versiones corregidas

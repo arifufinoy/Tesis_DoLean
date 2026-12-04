@@ -22,11 +22,12 @@ class Settings(BaseSettings):
     worker_wake_url: str | None = None
     # "yin": YIN numpy en la propia API (segundos). "pyin": pYIN con librosa en el worker Celery.
     dsp_algorithm: str = "yin"
-    # "praat" (por defecto): Praat/parselmouth, el que mejor suena en las pruebas de escucha.
-    # "psola": PSOLA propio (sin dependencias, el más rápido; respaldo si Praat no está o falla).
+    # "psola" (por defecto): PSOLA propio con marcas por similitud, f0 continua y consonantes
+    #   intactas. Es el que suena más fluido con voz real (decisión tras escuchar Praat en uso).
+    # "praat": Praat/parselmouth, disponible a pedido.
     # "world": vocoder WORLD. Los tres corren en la API (extra "engines" para praat y world).
     # "librosa": método anterior (vocoder de fase) en el worker Celery.
-    correction_algorithm: str = "praat"
+    correction_algorithm: str = "psola"
     cors_origins: str = Field(default="http://localhost:3000,http://localhost:5173")
     jwt_secret_key: str = "change-me-local-jwt-secret-at-least-32-characters"
     jwt_algorithm: str = "HS256"

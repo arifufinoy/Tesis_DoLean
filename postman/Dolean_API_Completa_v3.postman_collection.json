@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "56ff9c4c-e9e6-5004-bfc5-395115cc6fb8",
     "name": "Dolean API - Completa v3",
-    "description": "Colección completa del backend DoLean (estado de noviembre de 2026).\n\nCubre los 40 endpoints con 65 solicitudes: sistema, registro con verificación por correo, sesión, perfil,\nalmacenamiento, proyectos, audios, análisis (puntuación, tonalidad, notas), corrección\n(manual, automática por escala y los motores psola / praat / world), versiones, progreso,\nadministración, recuperación de contraseña y errores esperados.\n\nCómo ejecutarla:\n1. Deja `email` vacío para que se cree una cuenta de prueba en mailinator.com (la consola\n   muestra el enlace del buzón público) o escribe el correo y la contraseña de una cuenta tuya.\n2. Ejecuta la carpeta 01 hasta «Reenviar código»; abre el correo, copia el código de 6 dígitos\n   en la variable `verification_code` y sigue desde «Verificar correo con código».\n   Con una cuenta ya verificada, los pasos de verificación se saltan solos.\n3. El resto corre de corrido con el Runner. Los trabajos (análisis y corrección) se esperan\n   repitiendo la consulta hasta que terminan.\n4. En la carpeta 10 los pasos con código o enlace del correo se saltan si `reset_code` /\n   `reset_token` están vacíos.\n\nNovedades respecto a las colecciones anteriores: verificación de correo, reenvío y bloqueo,\nrecuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,\ntonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores\nde síntesis (GET /corrections/engines y campo `engine`; Praat es el predeterminado y PSOLA\nel respaldo), corrección musical (`retune_speed_ms`, `humanize`), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.",
+    "description": "Colección completa del backend DoLean (estado de noviembre de 2026).\n\nCubre los 40 endpoints con 65 solicitudes: sistema, registro con verificación por correo, sesión, perfil,\nalmacenamiento, proyectos, audios, análisis (puntuación, tonalidad, notas), corrección\n(manual, automática por escala y los motores psola / praat / world), versiones, progreso,\nadministración, recuperación de contraseña y errores esperados.\n\nCómo ejecutarla:\n1. Deja `email` vacío para que se cree una cuenta de prueba en mailinator.com (la consola\n   muestra el enlace del buzón público) o escribe el correo y la contraseña de una cuenta tuya.\n2. Ejecuta la carpeta 01 hasta «Reenviar código»; abre el correo, copia el código de 6 dígitos\n   en la variable `verification_code` y sigue desde «Verificar correo con código».\n   Con una cuenta ya verificada, los pasos de verificación se saltan solos.\n3. El resto corre de corrido con el Runner. Los trabajos (análisis y corrección) se esperan\n   repitiendo la consulta hasta que terminan.\n4. En la carpeta 10 los pasos con código o enlace del correo se saltan si `reset_code` /\n   `reset_token` están vacíos.\n\nNovedades respecto a las colecciones anteriores: verificación de correo, reenvío y bloqueo,\nrecuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,\ntonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores\nde síntesis (GET /corrections/engines y campo `engine`; PSOLA es el predeterminado), corrección musical (`retune_speed_ms`, `humanize`), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -581,7 +581,7 @@
             "method": "GET",
             "header": [],
             "url": "{{api_url}}/corrections/engines",
-            "description": "NUEVO. Lista los motores instalados (praat, psola, world) y el predeterminado del servidor (praat; psola si Praat no está instalado).",
+            "description": "NUEVO. Lista los motores instalados (praat, psola, world) y el predeterminado del servidor (psola).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1263,7 +1263,7 @@
               }
             ],
             "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
-            "description": "Todas las notas a la nota más cercana de la escala detectada; ignora desvíos menores a `min_shift_cents`. Sin `engine` usa el motor predeterminado (Praat).",
+            "description": "Todas las notas a la nota más cercana de la escala detectada; ignora desvíos menores a `min_shift_cents`. Sin `engine` usa el motor predeterminado (PSOLA).",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1366,7 +1366,7 @@
               }
             ],
             "url": "{{api_url}}/audio-files/{{audio_file_id}}/corrections",
-            "description": "NUEVO. Campo `engine`: praat (predeterminado), psola o world. 422 `engine_unavailable` si el servidor no lo tiene instalado.",
+            "description": "NUEVO. Campo `engine`: psola (predeterminado), praat o world. 422 `engine_unavailable` si el servidor no lo tiene instalado.",
             "auth": {
               "type": "bearer",
               "bearer": [

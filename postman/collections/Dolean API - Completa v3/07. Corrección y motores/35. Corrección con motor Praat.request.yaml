@@ -1,5 +1,5 @@
 $kind: http-request
-description: "NUEVO. Campo `engine`: praat (predeterminado), psola o world. 422 `engine_unavailable` si el servidor no lo tiene instalado."
+description: "NUEVO. Campo `engine`: psola (predeterminado), praat o world. 422 `engine_unavailable` si el servidor no lo tiene instalado."
 url: "{{api_url}}/audio-files/{{audio_file_id}}/corrections"
 method: POST
 headers:

@@ -4,10 +4,10 @@ Todos reciben la misma curva de semitonos y devuelven la región re-sintetizada 
 longitud. Lo común (curva, máscara sonora, consonantes intactas, fundidos y limitador) está en
 ``app.dsp.psola.correct_pitch``; aquí solo cambia cómo se mueve la altura:
 
-* ``praat`` (predeterminado desde noviembre de 2026, elegido escuchando las comparaciones): "Manipulation" de Praat (vía ``praat-parselmouth``): PSOLA con detección de
+* ``praat``: "Manipulation" de Praat (vía ``praat-parselmouth``): PSOLA con detección de
   pulsos glotales muy depurada, estándar en investigación de voz.
-* ``psola``: TD-PSOLA propio (numpy). El más rápido y el respaldo si Praat no está instalado
-  o falla con un audio.
+* ``psola`` (predeterminado): TD-PSOLA propio (numpy). Suena fluido y natural con voz real, es
+  el más rápido y es el respaldo si otro motor falla con un audio.
 * ``world``: vocoder WORLD (vía ``pyworld``): separa altura, envolvente espectral y
   aperiodicidad, y vuelve a sintetizar con la nueva altura. El más flexible para desplazamientos
   grandes; colorea un poco la voz ("vocoder") en tomas ruidosas.
@@ -51,7 +51,7 @@ def available_engines() -> list[str]:
 
 
 def default_engine() -> str:
-    """Motor configurado (CORRECTION_ALGORITHM, por defecto ``praat``); si su librería no está
+    """Motor configurado (CORRECTION_ALGORITHM, por defecto ``psola``); si su librería no está
     instalada se usa ``psola``, que no tiene dependencias extra."""
     from app.core.config import settings
 

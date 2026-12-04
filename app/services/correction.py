@@ -27,7 +27,7 @@ def correct_segments(
 ) -> None:
     """Aplica los desplazamientos de tono validados y conserva el audio no seleccionado.
 
-    * ``praat`` (por defecto) / ``world``: motores de síntesis de app.dsp.engines. Si fallan con
+    * ``praat`` / ``world``: motores de síntesis de app.dsp.engines. Si fallan con
       un audio, la corrección se repite con ``psola``.
     * ``psola``: corrección natural en el dominio del tiempo (app.dsp.psola), conserva timbre
       y vibrato. Numpy puro. Respaldo cuando Praat no está instalado.

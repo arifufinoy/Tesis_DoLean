@@ -21,8 +21,7 @@ description: |-
   Novedades respecto a las colecciones anteriores: verificación de correo, reenvío y bloqueo,
   recuperación por código o enlace, cierre de todas las sesiones, puntuación de afinación,
   tonalidad y sugerencias, corrección automática por escala, intensidad y transición, motores
-  de síntesis (GET /corrections/engines y campo `engine`; Praat es el predeterminado y PSOLA
-  el respaldo), corrección musical (`retune_speed_ms`, `humanize`), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.
+  de síntesis (GET /corrections/engines y campo `engine`; PSOLA es el predeterminado), corrección musical (`retune_speed_ms`, `humanize`), historial de progreso, cuota de almacenamiento y limpieza de mantenimiento.
 variables:
   base_url: "https://dolean-api.onrender.com"
   api_url: "{{base_url}}/api/v1"

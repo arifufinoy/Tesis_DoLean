@@ -41,11 +41,11 @@ def test_long_regions_are_processed_in_blocks_without_seams(engine, module, monk
     assert rms.min() > 0.5 * np.median(rms)  # sin huecos de volumen en las uniones de bloques
 
 
-def test_default_engine_is_praat_and_falls_back_to_psola(monkeypatch):
+def test_default_engine_is_psola_and_unavailable_engines_fall_back(monkeypatch):
     pytest.importorskip("pydantic_settings")
     from app.core.config import settings
 
-    assert type(settings).model_fields["correction_algorithm"].default == "praat"
+    assert type(settings).model_fields["correction_algorithm"].default == "psola"
 
     monkeypatch.setattr(settings, "correction_algorithm", "praat")
     monkeypatch.setattr(engines, "engine_available", lambda name: name == "psola")

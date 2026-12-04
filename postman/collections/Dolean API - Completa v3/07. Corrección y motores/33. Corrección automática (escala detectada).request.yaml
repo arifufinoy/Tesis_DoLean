@@ -1,5 +1,5 @@
 $kind: http-request
-description: "Todas las notas a la nota más cercana de la escala detectada; ignora desvíos menores a `min_shift_cents`. Sin `engine` usa el motor predeterminado (Praat)."
+description: "Todas las notas a la nota más cercana de la escala detectada; ignora desvíos menores a `min_shift_cents`. Sin `engine` usa el motor predeterminado (PSOLA)."
 url: "{{api_url}}/audio-files/{{audio_file_id}}/corrections"
 method: POST
 headers:
